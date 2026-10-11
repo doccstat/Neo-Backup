@@ -30,6 +30,8 @@ import com.machiav3lli.backup.data.plugins.InternalShellScriptPlugin
 import com.machiav3lli.backup.ui.pages.pref_backupSuspendApps
 import com.machiav3lli.backup.ui.pages.pref_restoreKillApps
 import com.machiav3lli.backup.manager.tasks.AppActionWork
+import com.machiav3lli.backup.utils.AndroidProfile
+import com.machiav3lli.backup.utils.ProcessIds
 import com.machiav3lli.backup.utils.SystemUtils
 import com.machiav3lli.backup.utils.TraceUtils.traceBold
 import com.topjohnwu.superuser.Shell
@@ -101,11 +103,11 @@ abstract class BaseAppAction protected constructor(
 
             val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
             val appuid = applicationInfo.uid
-            if (appuid < android.os.Process.FIRST_APPLICATION_UID) { // exclude several system users, e.g. system, radio
-                Timber.w("$type $packageName: ignore processes of system user UID < ${android.os.Process.FIRST_APPLICATION_UID}")
+            val profileId = currentProfile
+            if (!AndroidProfile.isAppUidInProfile(appuid, profileId)) {
+                Timber.w("$type $packageName: ignore system or foreign-profile UID $appuid (profile $profileId)")
                 return
             }
-            val profileId = currentProfile
             val script = InternalShellScriptPlugin.findScript("pause").toString()
 
             val options = pauseOptions("$wh-$type")
@@ -115,7 +117,7 @@ abstract class BaseAppAction protected constructor(
                 stoppedPids = preprocessResults["$type:$packageName:$profileId"]
                 Timber.w("pids: ${stoppedPids?.joinToString(" ")}")
             }
-            val params = stoppedPids?.joinToString("", " ") ?: ""
+            val params = ProcessIds.arguments(stoppedPids)
 
             val cmd = "sh $script $wh-$type $profileId $utilBoxQ $options $packageName $appuid$params"
             traceBold { "$type $packageName: $cmd" }

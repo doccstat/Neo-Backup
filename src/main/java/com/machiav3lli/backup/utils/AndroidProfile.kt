@@ -15,4 +15,9 @@ internal object AndroidProfile {
         require(uid >= 0) { "Cannot determine Android profile from invalid UID $uid" }
         return uid / UID_RANGE
     }
+
+    /** Includes isolated app UIDs, but excludes system UIDs in every profile. */
+    fun isAppUidInProfile(uid: Int, profileId: Int): Boolean =
+        uid >= 0 && profileId >= 0 && uid / UID_RANGE == profileId &&
+            uid % UID_RANGE >= 10_000 // Android Process.FIRST_APPLICATION_UID
 }

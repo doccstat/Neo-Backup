@@ -993,9 +993,12 @@ copies: the package list is scoped to the profile hosting NB. Root access,
 SUSFS, and signature-verification patches do not make NB's catalog profile-aware.
 
 This fork derives the running profile and package metadata profile from Android
-UIDs, instead of hidden API reflection or data-directory names. This prevents
-those identification errors; it does **not** implement cross-profile backup or
-restore support. Keep independent backup folders for any experimental cloned
+UIDs, instead of hidden API reflection or data-directory names. App pausing
+also checks numeric UIDs against the hosting profile, excludes system UIDs in
+secondary profiles, and keeps resume PIDs separate and profile-checked. These
+fix identification/process-control errors; they do **not** implement a
+cross-profile catalog or establish supported clone backup/restore behavior.
+Keep independent backup folders for any experimental cloned
 instances, and test only disposable app data. APK code is shared across Android
 users, so even a user-targeted APK restore can affect the other copy's version.
 Do not treat a visible backup as proof of an isolated, working restore.

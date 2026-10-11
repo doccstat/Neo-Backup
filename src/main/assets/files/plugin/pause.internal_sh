@@ -9,6 +9,18 @@ shift
 utilbox=$1
 shift
 
+case "$profileid" in
+  ''|*[!0-9]*) echo "Invalid profile ID" >&2; exit 1 ;;
+esac
+
+# ps UID is numeric; USER names are not stable across Android versions/OEMs.
+# Never signal a process from another profile, even if it holds an open fd
+# for the same package. System UIDs also exist inside secondary profiles.
+is_profile_app_uid() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [[ $(($1 / 100000)) -eq $profileid && $(($1 % 100000)) -ge 10000 ]]
+}
+
 #=================================================================================================== backup
 
 if [[ $command == "pre-backup" ]]; then
@@ -45,7 +57,7 @@ if [[ $command == "pre-backup" ]]; then
     (
       $utilbox ps -A -o PID -u $appuid | $utilbox tail -n +2
       $utilbox ls -l /proc/*/fd/* 2>/dev/null |
-          $utilbox grep -E "/data/data/|/media/" |
+          $utilbox grep -E "/data/data/|/user/$profileid/|/user_de/$profileid/|/media/" |
           #$utilbox grep -E "/data/|/media/" |  #TODO add an option for wider catching
           $utilbox grep -F /$package/ |
           $utilbox cut -s -d / -f 3
@@ -56,9 +68,10 @@ if [[ $command == "pre-backup" ]]; then
   #echo "pids=( $pids )"
 
   if [[ -n $pids ]]; then
-    $utilbox ps -A -w -o USER,PID,NAME -p $pids |
-      while read -r user pid process; do
-        if [[ $user    != u0_*                        ]]; then continue; fi
+    $utilbox ps -A -w -o UID,PID,NAME -p $pids |
+      while read -r uid pid process; do
+        is_profile_app_uid "$uid" || continue
+        case "$pid" in ''|*[!0-9]*|0*) continue ;; esac
         if [[ $process == android.process.media       ]]; then continue; fi
         if [[ $process == com.android.externalstorage ]]; then continue; fi
         $utilbox kill -STOP $pid && echo $pid
@@ -106,7 +119,17 @@ if [[ $command == "post-backup" ]]; then
     #am kill --user $profileid $package
   #fi
 
-  if [[ -n $* ]]; then $utilbox kill -CONT "$@"; fi
+  # A PID can disappear or be reused between backup and resume. Recheck its
+  # profile before signaling; never pass unvalidated plugin output to kill.
+  for pid in "$@"; do
+    case "$pid" in ''|*[!0-9]*|0*) continue ;; esac
+    $utilbox ps -w -o UID,PID -p "$pid" |
+      while read -r uid current_pid; do
+        [[ $current_pid == "$pid" ]] || continue
+        is_profile_app_uid "$uid" || continue
+        $utilbox kill -CONT "$pid"
+      done
+  done
 
   if $suspend; then
     pm unsuspend --user $profileid $package

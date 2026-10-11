@@ -4,6 +4,8 @@
 package com.machiav3lli.backup.utils
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidProfileTest {
@@ -36,7 +38,7 @@ class AndroidProfileTest {
 
     @Test
     fun samePackageInDifferentProfilesKeepsDifferentUserIds() {
-        for (user in listOf(0, 1, 10, 11, 128, 999)) {
+        for (user in listOf(0, 1, 10, 11, 128, 900, 901, 999)) {
             assertEquals(user, AndroidProfile.fromUid(user * 100_000 + 10_123))
         }
     }
@@ -44,6 +46,28 @@ class AndroidProfileTest {
     @Test
     fun largestNonNegativeUidDoesNotOverflow() {
         assertEquals(21_474, AndroidProfile.fromUid(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun appUidGuardAcceptsOnlyTheSelectedProfile() {
+        for (profile in listOf(0, 10, 900, 901)) {
+            for (appId in listOf(10_000, 10_334, 90_000, 99_999)) {
+                val uid = profile * 100_000 + appId
+                assertTrue(AndroidProfile.isAppUidInProfile(uid, profile))
+                assertFalse(AndroidProfile.isAppUidInProfile(uid, profile + 1))
+            }
+        }
+    }
+
+    @Test
+    fun appUidGuardRejectsSystemUidsInEveryProfile() {
+        for (profile in listOf(0, 10, 900, 901)) {
+            for (appId in listOf(0, 1_000, 2_000, 9_999)) {
+                assertFalse(AndroidProfile.isAppUidInProfile(profile * 100_000 + appId, profile))
+            }
+        }
+        assertFalse(AndroidProfile.isAppUidInProfile(-1, 0))
+        assertFalse(AndroidProfile.isAppUidInProfile(10_334, -1))
     }
 
     @Test(expected = IllegalArgumentException::class)
