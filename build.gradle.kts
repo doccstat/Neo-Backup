@@ -203,6 +203,7 @@ dependencies {
     implementation(libs.accompanist.permissions)
 
     // Testing
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation(libs.test.runner)
     implementation(libs.test.rules)
     implementation(libs.test.ext)

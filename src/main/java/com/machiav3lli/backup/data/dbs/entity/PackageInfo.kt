@@ -25,8 +25,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.machiav3lli.backup.FIELD_IS_SYSTEM
 import com.machiav3lli.backup.FIELD_PACKAGE_NAME
+import com.machiav3lli.backup.utils.AndroidProfile
 import com.machiav3lli.backup.utils.extensions.Android
-import java.io.File
 
 @Entity(
     indices = [
@@ -56,11 +56,9 @@ open class PackageInfo(
         versionName = pi.versionName ?: "",
         versionCode = if (Android.minSDK(Build.VERSION_CODES.P)) pi.longVersionCode.toInt()
         else pi.versionCode,
-        profileId = try {
-            pi.applicationInfo?.dataDir?.let { File(it).parentFile?.name?.toInt() } ?: -1
-        } catch (e: NumberFormatException) {
-            -1 // Android System "App" points to /data/system
-        },
+        // dataDir can be /data/data, /data/system, or an OEM alias. Only the
+        // package UID identifies the user whose metadata PackageManager returned.
+        profileId = pi.applicationInfo?.uid?.let(AndroidProfile::fromUid) ?: -1,
         sourceDir = pi.applicationInfo?.sourceDir,
         splitSourceDirs = pi.applicationInfo?.splitSourceDirs ?: arrayOf(),
         isSystem = (pi.applicationInfo?.flags

@@ -987,6 +987,19 @@ For now NB will only handle the main profile / user and ignore the others.
 So this also answers if it works together with Apps which utilize the work profile (like Shelter or Island).
 You can try to clone NB into it, but it is not recommended.
 
+This also applies to OEM features such as Motorola App Clone when they use a
+separate Android user/profile. Cloning NB is not a supported way to manage both
+copies: the package list is scoped to the profile hosting NB. Root access,
+SUSFS, and signature-verification patches do not make NB's catalog profile-aware.
+
+This fork derives the running profile and package metadata profile from Android
+UIDs, instead of hidden API reflection or data-directory names. This prevents
+those identification errors; it does **not** implement cross-profile backup or
+restore support. Keep independent backup folders for any experimental cloned
+instances, and test only disposable app data. APK code is shared across Android
+users, so even a user-targeted APK restore can affect the other copy's version.
+Do not treat a visible backup as proof of an isolated, working restore.
+
 Root should be enable in work-profile by setting - Superuser "Multi-User Mode" to "Device Owner Managed" or "User-Independent" in Magisk App settings.
 
 ## Does NB support remote backup locations?
