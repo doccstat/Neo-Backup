@@ -8,7 +8,11 @@ Run pure JVM tests with Java 21 and the configured Android SDK:
 
 `AndroidProfileTest` covers user-ID decoding and exclusion of system/foreign
 UIDs. `ProcessIdsTest` covers separate resume arguments and rejects malformed
-or process-group IDs.
+or process-group IDs. `ProfileTargetTest` exercises actual profile/installation,
+path and archive-member policy. `ProfileSnapshotTest` checks manifest round-trips
+and invalid JSON/encoding/identity, and `ProfileTarTest` runs the actual tar
+validator/normalizer with corrupt, duplicate, traversal, link, set-ID and
+file/directory-conflict fixtures. These tests do not execute root commands.
 
 Run the real pause script against synthetic process and open-file tables with
 Python 3 and Bash:
@@ -31,7 +35,28 @@ read-only profile/metadata checks. Compile them with
 selected test device/profile. The other upstream instrumentation tests are
 not covered by this read-only guarantee.
 
+The profile backend is intentionally separate from the legacy package-name-only
+Room catalog. It discovers users and package metadata through a root-only,
+read-only Binder probe, keys snapshots by both user ID and serial number, and
+writes them below `neo-profile-backups-v1/user-<id>-serial-<serial>/`. It
+rechecks the user, UID, install time, version, signer, APK/data paths and unlock
+state before stopping or touching data. Snapshot manifests commit last and
+archives are checksummed, validated, and normalized into private staging before
+restore. Restore is data-only and same-user/same-installation only; it does not
+install APKs, grant runtime permissions, use the legacy catalog, or silently
+map one user to another. See [usage and limitations](../PROFILE_BACKUPS.md).
+
+Run supplemental source-wiring checks with Python 3:
+
+```sh
+python3 tests/test_profile_rules.py -v
+```
+
+The Python checks inspect integration wiring (vault exclusion, shared locks,
+release keep rule and confirmation/owner gates); they are not a duplicate
+implementation of the Kotlin policy and do not execute Android code.
+
 These checks do **not** prove end-to-end backup/restore isolation. Before using
-an experimental cloned instance, test with disposable app data and independent
-backup folders. APK code can be shared across profiles even when private data
-is separate; a profile-targeted APK install can change the other copy's version.
+the profile screen, test with disposable app data and independent backup
+folders. APK code can be shared across profiles even when private data is
+separate; APK installation remains outside this backend.

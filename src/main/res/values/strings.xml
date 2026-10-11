@@ -3,6 +3,7 @@
     <string name="app_name" translatable="false">Neo Backup</string>
     <string name="backup">Backup</string>
     <string name="restore">Restore</string>
+    <string name="profiles">Profiles</string>
     <string name="backupConfirmation">Backup?</string>
     <string name="restoreConfirmation">Restore?</string>
     <string name="handleApk">APK</string>

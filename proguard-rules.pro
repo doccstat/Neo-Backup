@@ -54,6 +54,11 @@
 # TODO: I guess the pattern could be more limited
 -keep class com.github.luben.zstd.** { *; }
 
+# Invoked by class name in the root app_process, not by an app-side Java call.
+-keep class com.machiav3lli.backup.manager.profiles.ProfileProbe {
+    public static void main(java.lang.String[]);
+}
+
 -dontobfuscate
 
 -dontwarn org.bouncycastle.jsse.BCSSLParameters

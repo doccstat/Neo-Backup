@@ -94,6 +94,7 @@ fun MainPage(
         NavItem.Backup,
         NavItem.Restore,
         NavItem.Scheduler,
+        NavItem.Profiles,
     )
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val currentPageIndex = remember { derivedStateOf { pagerState.currentPage } }
@@ -158,6 +159,13 @@ fun MainPage(
                         }
                     ) {
                         when (currentPage.destination) {
+                            NavItem.Profiles.destination -> {
+                                RoundButton(
+                                    description = stringResource(id = R.string.prefs_title),
+                                    icon = Phosphor.GearSix
+                                ) { navigator(NavRoute.Prefs()) }
+                            }
+
                             NavItem.Scheduler.destination -> {
                                 RoundButton(
                                     icon = Phosphor.Prohibit,

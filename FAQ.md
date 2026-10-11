@@ -995,13 +995,28 @@ SUSFS, and signature-verification patches do not make NB's catalog profile-aware
 This fork derives the running profile and package metadata profile from Android
 UIDs, instead of hidden API reflection or data-directory names. App pausing
 also checks numeric UIDs against the hosting profile, excludes system UIDs in
-secondary profiles, and keeps resume PIDs separate and profile-checked. These
-fix identification/process-control errors; they do **not** implement a
-cross-profile catalog or establish supported clone backup/restore behavior.
-Keep independent backup folders for any experimental cloned
-instances, and test only disposable app data. APK code is shared across Android
-users, so even a user-targeted APK restore can affect the other copy's version.
-Do not treat a visible backup as proof of an isolated, working restore.
+secondary profiles, and keeps resume PIDs separate and profile-checked.
+
+The owner-profile build also has an **experimental Profiles screen**. It uses
+one Neo instance to discover unlocked Android users and their installed
+third-party apps through a root-only, read-only package/user probe. Profile
+snapshots are stored below a separate user-ID-plus-serial namespace, rather
+than the legacy package-name-only catalog. Before a manual data backup or
+restore it rechecks the user, UID, version, signer, paths, unlock state,
+ownership and SELinux metadata. Restores are data-only and same-user/same-
+installation only; the screen never installs APKs or grants runtime permissions.
+Legacy cleanup skips its reserved subtree; legacy schedules/retention are not
+used for these snapshots. See [profile usage and limitations](PROFILE_BACKUPS.md).
+
+This is experimental: validate it with disposable app data and independent
+backup folders before relying on it. APK code is shared across Android users,
+so APK installation remains outside this feature and can affect another copy's
+version. A visible snapshot is not proof of an isolated, working restore until
+an end-to-end test passes on the target device.
+
+The upstream advice below concerns separate Neo installations, not this fork's
+owner-only Profiles screen. No per-profile root-policy change is required by
+that screen.
 
 Root should be enable in work-profile by setting - Superuser "Multi-User Mode" to "Device Owner Managed" or "User-Independent" in Magisk App settings.
 

@@ -34,6 +34,8 @@ import com.machiav3lli.backup.manager.actions.RestoreSpecialAction
 import com.machiav3lli.backup.manager.actions.RestoreSystemAppAction
 import com.machiav3lli.backup.manager.handler.ShellHandler.ShellCommandFailedException
 import com.machiav3lli.backup.manager.tasks.AppActionWork
+import com.machiav3lli.backup.manager.profiles.ProfileOperationLocks
+import kotlinx.coroutines.sync.withLock
 import com.machiav3lli.backup.ui.pages.pref_numBackupRevisions
 import com.machiav3lli.backup.ui.pages.pref_paranoidHousekeeping
 import com.machiav3lli.backup.utils.FileUtils.BackupLocationInAccessibleException
@@ -53,7 +55,7 @@ object BackupRestoreHelper {
         shell: ShellHandler,
         packageItem: Package,
         backupMode: Int
-    ): ActionResult {
+    ): ActionResult = ProfileOperationLocks.forPackage(packageItem.packageName).withLock {
         var reBackupMode = backupMode
 
         // Select and prepare the action to use
@@ -84,13 +86,13 @@ object BackupRestoreHelper {
 
         housekeepingPackageBackups(packageItem)
 
-        return result
+        result
     }
 
     suspend fun restore(
         context: Context, work: AppActionWork?, shellHandler: ShellHandler, appInfo: Package,
         mode: Int, backup: Backup
-    ): ActionResult {
+    ): ActionResult = ProfileOperationLocks.forPackage(appInfo.packageName).withLock {
         val action: RestoreAppAction = when {
             appInfo.isSpecial -> RestoreSpecialAction(context, work, shellHandler)
             appInfo.isSystem  -> RestoreSystemAppAction(context, work, shellHandler)
@@ -98,7 +100,7 @@ object BackupRestoreHelper {
         }
         val result = action.run(appInfo, backup, mode)
         Timber.i("<${appInfo.packageName}> Restore succeeded: ${result.succeeded}")
-        return result
+        result
     }
 
     @Throws(IOException::class)

@@ -46,6 +46,7 @@ import com.machiav3lli.backup.ui.pages.pref_createInvalidBackups
 import com.machiav3lli.backup.ui.pages.pref_earlyEmptyBackups
 import com.machiav3lli.backup.ui.pages.pref_lookForEmptyBackups
 import com.machiav3lli.backup.utils.FileUtils.ensureBackups
+import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.utils.SystemUtils.numCores
 import com.machiav3lli.backup.utils.TraceUtils
 import com.machiav3lli.backup.utils.TraceUtils.beginNanoTimer
@@ -286,7 +287,9 @@ suspend fun scanBackups(
     ): Boolean {
         NeoApp.hitBusy()
 
-        var list = getDirectoryListing(file)
+        // Profiles owns this namespace; never ingest, rename or clean it as legacy backups.
+        if (ProfileRules.isProfileStorageName(file.name)) return true
+        var list = getDirectoryListing(file).filterNot { ProfileRules.isProfileStorageName(it.name) }
 
         if (list.isEmpty())
             return false
