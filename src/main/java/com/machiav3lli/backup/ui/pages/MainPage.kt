@@ -74,7 +74,6 @@ import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.utils.launchView
 import com.machiav3lli.backup.viewmodels.BackupBatchVM
 import com.machiav3lli.backup.viewmodels.HomeVM
-import com.machiav3lli.backup.viewmodels.ProfileAppsVM
 import com.machiav3lli.backup.viewmodels.RestoreBatchVM
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +86,6 @@ fun MainPage(
     homeVM: HomeVM = koinNeoViewModel(),
     backupVM: BackupBatchVM = koinNeoViewModel(),
     restoreVM: RestoreBatchVM = koinNeoViewModel(),
-    profileApps: ProfileAppsVM = koinNeoViewModel(),
 ) {
     val activity = LocalActivity.current as NeoActivity
     val scope = rememberCoroutineScope()
@@ -101,8 +99,6 @@ fun MainPage(
     val currentPageIndex = remember { derivedStateOf { pagerState.currentPage.coerceIn(0, pages.lastIndex) } }
     val currentPage by remember { derivedStateOf { pages[currentPageIndex.value] } }
     val mainState by homeVM.state.collectAsState()
-    val profileState by profileApps.state.collectAsState()
-    LaunchedEffect(profileApps) { profileApps.refresh() }
     val showBanner by remember(pref_ignoreKeepAndroidOpenNotice.value) {
         mutableStateOf(!pref_ignoreKeepAndroidOpenNotice.value)
     }
@@ -154,13 +150,11 @@ fun MainPage(
                             homeVM.setSearchQuery(newQuery)
                             backupVM.setSearchQuery(newQuery)
                             restoreVM.setSearchQuery(newQuery)
-                            profileApps.setSearchQuery(newQuery)
                         },
                         onClose = {
                             homeVM.setSearchQuery("")
                             backupVM.setSearchQuery("")
                             restoreVM.setSearchQuery("")
-                            profileApps.setSearchQuery("")
                         }
                     ) {
                         when (currentPage.destination) {
@@ -181,22 +175,12 @@ fun MainPage(
                                     description = stringResource(id = R.string.search),
                                     onClick = { searchExpanded.value = true }
                                 )
-                                RefreshButton {
-                                    if (!profileState.usesSnapshots) activity.refreshPackagesAndBackups()
-                                    profileApps.refresh()
-                                }
+                                RefreshButton { activity.refreshPackagesAndBackups() }
                                 RoundButton(
                                     description = stringResource(id = R.string.prefs_title),
                                     icon = Phosphor.GearSix
                                 ) { navigator(NavRoute.Prefs()) }
                             }
-                        }
-                    }
-                    if (currentPage != NavItem.Scheduler) {
-                        AppProfileSelector(profileApps)
-                        if (!profileState.usesSnapshots && profileState.message.isNotEmpty()) {
-                            Text(profileState.message, modifier = Modifier.padding(horizontal = 12.dp),
-                                style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     AnimatedVisibility(showBanner) {

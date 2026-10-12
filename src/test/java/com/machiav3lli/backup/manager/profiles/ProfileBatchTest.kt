@@ -20,6 +20,28 @@ class ProfileBatchTest {
         id = "12345678-1234-1234-1234-${id.toString().padStart(12, '0')}", created = created, target = app,
         archives = listOf(ProfileArchive(ProfileData.CE, "data.tar", 1024, "b".repeat(64), ProfileEncoding())))
 
+    @Test fun appBackupKeepsIndependentDataSelectionsForEachClone() {
+        val modes = mapOf(apps[1] to ProfileData.DE.mode,
+            apps[2] to (ProfileData.EXTERNAL.mode or ProfileData.MEDIA.mode))
+        val backedUp = mutableMapOf<String, Set<ProfileData>>()
+        runBlocking {
+            ProfileBatch.backupApp(apps[0].packageName, modes).execute(current = { it },
+                backup = { backedUp[it.key] = ProfileData.fromMode(modes.getValue(it)) },
+                restore = { _, _ -> fail("Unexpected restore") }, progress = { _, _ -> })
+        }
+        assertEquals(mapOf(apps[1].key to setOf(ProfileData.DE),
+            apps[2].key to setOf(ProfileData.EXTERNAL, ProfileData.MEDIA)), backedUp)
+        assertFalse(backedUp.containsKey(apps[0].key))
+    }
+
+    @Test fun appBackupRejectsOwnerWrongAppAndInvalidModesBeforeMutation() {
+        for (modes in listOf(emptyMap(), mapOf(apps[0] to ProfileData.CE.mode),
+            mapOf(apps[1].copy(packageName = "com.example.other") to ProfileData.CE.mode),
+            mapOf(apps[1] to 0), mapOf(apps[1] to com.machiav3lli.backup.MODE_APK))) {
+            assertThrows(IllegalArgumentException::class.java) { ProfileBatch.backupApp(apps[0].packageName, modes) }
+        }
+    }
+
     @Test fun samePackageAcrossProfilesIsNotDeduplicated() {
         val batch = ProfileBatch.plan(apps, keys, false)
         assertEquals(listOf(0, 900, 901), batch.items.map { it.target.user.id })

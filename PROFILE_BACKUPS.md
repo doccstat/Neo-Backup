@@ -1,9 +1,9 @@
 # Experimental profile snapshots
 
-Run **one Neo instance in owner user 0**. The profile selector on **Home,
-Backup and Restore** shows other users in those existing app pages; there is
-no separate Profiles tab. Neo does not need to be installed in work/App Clone
-users. Profile operations are data-only and use an isolated snapshot catalog.
+Run **one Neo instance in owner user 0**. Open an app and tap **Backup**:
+the existing options also offer that app's data in other profiles. There is
+no profile selector, separate tab or parallel app list. Neo does not need to
+be installed in work/App Clone users.
 
 **Use disposable app data first. End-to-end restore isolation has not yet been
 validated on a device.** Profile discovery has been checked on Android 16 with
@@ -13,41 +13,37 @@ Motorola users 0, 900 and 901; OEM compatibility is not otherwise established.
 
 1. Configure a trusted backup folder and, if wanted, Neo's encryption settings.
    Use a separate test folder while evaluating this feature.
-2. Use the profile selector below the app-page toolbar. **Current profile ·
-   existing backups** keeps the original owner catalog, APK/data controls,
-   filters, blocklists and schedules. Choose another user by **ID**, or **All
-   profiles · data snapshots** to list unlocked users together, including owner.
-   The selection is shared by Home, Backup and Restore. User serials are shown
-   on rows and confirmations; serials and IDs are not interchangeable.
-3. Search by app label, package name, user name or ID. Select rows with the
-   checkboxes/long press, or **Select all visible**, then **Back up data**.
-   Copies of the same package in different users remain separate selections.
-4. On **Restore**, only apps with compatible data snapshots appear. Select apps
-   and use **Restore latest data**, or open **Details** to pick a specific
-   snapshot. The confirmation pins each exact snapshot and lists package,
-   user, serial and UID; check these before **Replace data**. The original
-   installation, version, signers and user identity must still match.
-5. Keep Neo open until the completed count reaches the batch size. Apps remain
-   stopped; open them manually afterwards.
+2. Open an app in the normal app list and tap **Backup**. The original APK,
+   data, device-protected data, external data, OBB and media options stay as-is.
+3. For each installed, unlocked copy, the same dialog adds **five unchecked
+   data options**, labelled with its profile name and user ID. Check only the
+   types you want for each copy. For example, select only device-protected data
+   for user 900 and only media for user 901. APK is shared and appears only once.
+   Uncheck the original options to back up only the other-profile copies.
+4. Press **OK** once. Selected copies run sequentially, then the original
+   options if selected. Keep Neo open until the operation finishes. Selected
+   other-profile apps remain stopped; open them manually afterwards.
+5. Profile snapshots appear in **that app's existing backup history**, labelled
+   by user, date and saved data types. Choose **Restore** on the desired entry
+   and confirm the exact snapshot and user. Only its saved data types are
+   replaced, in the same user/installation. Old all-data profile snapshots,
+   including owner snapshots, remain readable here; no backup files are migrated.
 
-The old Profiles-tab snapshots, including owner snapshots, remain available in
-**All profiles**. Existing owner backups are not converted or mixed into that
-catalog; return to **Current profile** to use them. Search/select-all applies
-only to visible rows. Profile changes and refresh clear selections. Locked or
-unavailable users are reported and omitted, never redirected to owner.
+Locked/unavailable users are reported, not silently redirected to owner. The
+original app list, filters, blocklists, bulk actions and schedules are unchanged;
+these extra checkboxes apply to a **manual backup of one app**. A job including
+other profiles uses the foreground manual task even if single-job WorkManager
+is enabled. No separate catalog browsing or bulk-profile workflow is needed.
 
-Batches run sequentially and revalidate every selected installation before
-starting any member. Each operation repeats its own full preflight. The first
-error stops the remaining queue, without automatic retries: completed apps are
-not rolled back, and a failing restore can leave partial data. The confirmation
-lists all targets; a batch is not a transaction across apps or users.
+All selected profile identities are rechecked before the first copy runs, then
+again by each operation. An error/cancellation stops remaining copies and the
+owner backup, without retries or rollback of completed snapshots.
 
-Both operations force-stop only the explicitly selected user's package and
-leave it stopped. Backups include existing CE, DE and primary external,
-OBB and media directories; top-level `lib`, `cache` and `code_cache` are
-excluded. Snapshot mode uses its own fixed data scope, not the legacy batch data
-checkboxes. Missing non-CE directories are omitted at backup. A missing restore
-directory is an error, not permission to create or guess a destination.
+Only checked data types are archived; CE data is **not mandatory**. Top-level
+`lib`, `cache` and `code_cache` are excluded. Missing non-CE roots are omitted;
+if none of the selected roots exist, backup fails before stopping the app.
+Restore refuses missing destinations instead of creating or guessing them.
+Partial snapshots without CE require this build or a newer compatible reader.
 
 ## Isolation and format
 
@@ -57,11 +53,12 @@ Snapshots live under:
 <backup folder>/neo-profile-backups-v1/user-<id>-serial-<serial>/<package>/<uuid>/
 ```
 
-- Profile app lists never insert foreign-user packages into the legacy
-  package-name-only database or workers. Legacy scan/cleanup skips the reserved
-  subtree. Manual single/bulk data operations are supported; scheduling,
-  automatic retention and legacy snapshot imports are **not provided** for
-  profile snapshots. Existing scheduled jobs still target the hosting profile.
+- Foreign-user packages never enter the legacy package-name-only database or
+  workers. Legacy scan/cleanup skips the reserved subtree. Scheduling, automatic
+  retention and legacy snapshot imports are **not provided** for profile
+  snapshots. The original delete-all/revision-limit controls still apply only
+  to legacy backups; they do not delete profile snapshots. Existing scheduled
+  jobs still target the hosting profile.
 - A root-only `app_process` probe reads Android's user and package services.
   It does not alter hidden-API policy, root grants, permissions or package state.
   Unknown APIs, mismatched metadata and locked/unavailable users fail closed.

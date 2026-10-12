@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 package com.machiav3lli.backup.utils
 
+import com.machiav3lli.backup.MODE_DATA
+import com.machiav3lli.backup.MODE_DATA_DE
+import com.machiav3lli.backup.MODE_DATA_EXT
+import com.machiav3lli.backup.MODE_DATA_OBB
+import com.machiav3lli.backup.MODE_DATA_MEDIA
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -34,9 +39,20 @@ data class ProfileTarget(
 }
 
 @Serializable
-enum class ProfileData(val archiveName: String) {
-    CE("data"), DE("device_protected_files"), EXTERNAL("external_files"),
-    OBB("obb_files"), MEDIA("media_files");
+enum class ProfileData(val archiveName: String, val mode: Int) {
+    CE("data", MODE_DATA), DE("device_protected_files", MODE_DATA_DE),
+    EXTERNAL("external_files", MODE_DATA_EXT), OBB("obb_files", MODE_DATA_OBB),
+    MEDIA("media_files", MODE_DATA_MEDIA);
+
+    companion object {
+        fun fromMode(mode: Int): Set<ProfileData> {
+            val kinds = entries.filter { mode and it.mode != 0 }.toSet()
+            require(kinds.isNotEmpty() && kinds.fold(0) { bits, kind -> bits or kind.mode } == mode) {
+                "Select data types only; APKs are shared between profiles"
+            }
+            return kinds
+        }
+    }
 
     fun path(target: ProfileTarget): String = when (this) {
         CE -> target.ce

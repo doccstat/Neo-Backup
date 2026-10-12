@@ -132,10 +132,11 @@ class ProfileBackupBackend(private val context: Context) {
         return size to hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
-    suspend fun backup(target: ProfileTarget): Entry = ProfileOperationLocks.forPackage(target.packageName).withLock {
+    suspend fun backup(target: ProfileTarget, kinds: Set<ProfileData>): Entry = ProfileOperationLocks.forPackage(target.packageName).withLock {
         require(!target.packageName.startsWith("com.machiav3lli.backup")) { "Neo cannot stop itself" }
+        require(kinds.isNotEmpty()) { "Select at least one data type" }
         val live = discovery.current(target)
-        val before = targetDirectories(live, ProfileData.entries.toSet(), false)
+        val before = targetDirectories(live, kinds, false)
         // Validate encryption settings before stopping anything; use a fresh IV for EACH archive.
         ProfileArchiveCodec.configured()
         val id = UUID.randomUUID().toString()

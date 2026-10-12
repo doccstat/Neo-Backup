@@ -85,20 +85,13 @@ import com.machiav3lli.backup.utils.altModeToMode
 import com.machiav3lli.backup.utils.extensions.IconCache
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.viewmodels.HomeVM
-import com.machiav3lli.backup.viewmodels.ProfileAppsVM
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun HomePage(
     viewModel: HomeVM = koinNeoViewModel(),
-    profileApps: ProfileAppsVM = koinNeoViewModel(),
 ) {
-    val profileState by profileApps.state.collectAsState()
-    if (profileState.usesSnapshots) {
-        ProfileAppsPage(profileApps)
-        return
-    }
     // TODO include tags in search
     val mActivity = LocalActivity.current as NeoActivity
     val scope = rememberCoroutineScope()

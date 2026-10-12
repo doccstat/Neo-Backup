@@ -16,7 +16,10 @@ file/directory-conflict fixtures. `ProfileBatchTest` covers same-package copies
 in users 0/900/901, serial 10 versus ID 900, missing/hidden selections, locked/
 recreated installations, exact compatible snapshot pinning, all-member identity
 preflight, sequential progress and stopping without retries on failure/cancel.
-These 45 tests do not execute root commands.
+The per-app request tests reject another app, the owner target, APK/invalid
+masks and empty selections, and keep each clone's data choices independent.
+All 31 nonempty data-type combinations are checked; every single-type snapshot
+round-trips without forcing CE data. These **48 tests** do not execute root commands.
 
 Run the real pause script against synthetic process and open-file tables with
 Python 3 and Bash:
@@ -57,8 +60,9 @@ python3 tests/test_profile_rules.py -v
 ```
 
 The Python checks inspect integration wiring (vault exclusion, shared locks,
-release keep rule, confirmation/owner gates, existing-page profile selector and
-exclusion from legacy package workers); these six checks are not a duplicate
+release keep rule, the existing Backup dialog, removal of the global selector,
+selected-type dispatch, restore history and owner-only legacy workers); these
+six checks are not a duplicate
 implementation of the Kotlin policy and do not execute Android code.
 
 The separate [release-signing helper](../SIGNING.md) has seven offline tests in
@@ -68,6 +72,8 @@ to overwrite an existing APK. They use a disposable in-memory fixture key and
 mock Java; actual release signing still needs `apksigner verify`.
 
 These checks do **not** prove end-to-end backup/restore isolation. Before using
-the profile-aware app lists, test with disposable app data and independent backup
-folders. APK code can be shared across profiles even when private data is
+the other-profile backup options, test with disposable app data and independent
+backup folders. Verify owner-only, clone-only, mixed selections, DE/media-only
+snapshots and untouched unselected roots/users. APK code can be shared across
+profiles even when private data is
 separate; APK installation remains outside this backend.

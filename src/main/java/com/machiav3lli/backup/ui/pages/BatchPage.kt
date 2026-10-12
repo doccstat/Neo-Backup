@@ -70,19 +70,12 @@ import com.machiav3lli.backup.ui.navigation.NavItem
 import com.machiav3lli.backup.utils.altModeToMode
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.viewmodels.BatchVM
-import com.machiav3lli.backup.viewmodels.ProfileAppsVM
 
 @Composable
 fun BatchPage(
     viewModel: BatchVM,
     backupBoolean: Boolean,
-    profileApps: ProfileAppsVM = koinNeoViewModel(),
 ) {
-    val profileState by profileApps.state.collectAsState()
-    if (profileState.usesSnapshots) {
-        ProfileAppsPage(profileApps, backupBoolean)
-        return
-    }
     val main = LocalActivity.current as NeoActivity
     val state by viewModel.state.collectAsState()
     val openBatchDialog = remember { mutableStateOf(false) }

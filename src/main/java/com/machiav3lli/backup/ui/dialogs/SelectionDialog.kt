@@ -40,6 +40,7 @@ fun <T> MultiSelectionDialogUI(
     selectedItems: PersistentList<T>,
     openDialogCustom: MutableState<Boolean>,
     withSearchBar: Boolean = false,
+    messageText: String = "",
     onSave: (List<T>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -61,6 +62,7 @@ fun <T> MultiSelectionDialogUI(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(text = titleText, style = MaterialTheme.typography.titleLarge)
+            if (messageText.isNotEmpty()) Text(text = messageText, style = MaterialTheme.typography.bodySmall)
             if (withSearchBar) {
                 WideSearchField(
                     query = query.value,

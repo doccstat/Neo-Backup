@@ -997,21 +997,20 @@ UIDs, instead of hidden API reflection or data-directory names. App pausing
 also checks numeric UIDs against the hosting profile, excludes system UIDs in
 secondary profiles, and keeps resume PIDs separate and profile-checked.
 
-The owner-profile build also has an **experimental profile selector on Home,
-Backup and Restore**, not a separate Profiles tab. Choose one user or **All
-profiles** to list installed third-party apps, search and select multiple rows,
-and run bulk data backup/restore. One Neo instance discovers unlocked users
-through a root-only, read-only package/user probe. Profile
-snapshots are stored below a separate user-ID-plus-serial namespace, rather
-than the legacy package-name-only catalog. Before a manual data backup or
-restore it rechecks the user, UID, version, signer, paths, unlock state,
-ownership and SELinux metadata. Batches preserve each user/serial/package
-identity, pin restore snapshots at confirmation, and stop at the first failure.
-Restores are data-only and same-user/same-installation only; profile operations
-never install APKs or grant runtime permissions. **Current profile · existing
-backups** retains the original owner controls and catalog.
-Legacy cleanup skips its reserved subtree; legacy schedules/retention are not
-used for these snapshots. See [profile usage and limitations](PROFILE_BACKUPS.md).
+In this fork, open an app and tap **Backup**. Alongside the original options,
+each unlocked other-profile copy gets unchecked options for **data,
+device-protected data, external data, OBB and media**. Choose types independently
+for each copy; APK is shared and remains a single option. There is no profile
+selector or separate app list. The original owner controls and bulk/scheduled
+jobs are unchanged.
+
+These experimental data snapshots appear in the same app's backup history,
+labelled by user, date and saved types. Restore uses only the saved types and
+requires the same user/installation. Existing all-data profile snapshots remain
+readable. The backend still checks identity, ownership, paths and archive safety;
+it does not feed foreign users into the legacy package-name-only catalog.
+Legacy cleanup/retention skips the separate user-ID-plus-serial namespace.
+See [profile usage and limitations](PROFILE_BACKUPS.md).
 
 This is experimental: validate it with disposable app data and independent
 backup folders before relying on it. APK code is shared across Android users,
@@ -1020,8 +1019,8 @@ version. A visible snapshot is not proof of an isolated, working restore until
 an end-to-end test passes on the target device.
 
 The upstream advice below concerns separate Neo installations, not this fork's
-owner-hosted profile-aware app lists. No per-profile root-policy change is
-required by those lists.
+owner-hosted backup options. No per-profile root-policy change is required by
+these options.
 
 Root should be enable in work-profile by setting - Superuser "Multi-User Mode" to "Device Owner Managed" or "User-Independent" in Magisk App settings.
 

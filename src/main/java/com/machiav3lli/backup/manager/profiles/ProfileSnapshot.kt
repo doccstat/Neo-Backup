@@ -55,7 +55,6 @@ data class ProfileSnapshot(
         require(format == 1) { "Unknown profile snapshot format" }
         require(id.matches(Regex("[a-f0-9-]{36}")))
         require(archives.isNotEmpty() && archives.distinctBy { it.kind }.size == archives.size)
-        require(archives.any { it.kind == ProfileData.CE }) { "Profile snapshot must include CE data" }
     }
 }
 

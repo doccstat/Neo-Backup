@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 package com.machiav3lli.backup.manager.profiles
 
+import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.utils.ProfileTarget
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,6 +33,16 @@ class ProfileBatch private constructor(val items: List<Item>, val restoring: Boo
     }
 
     companion object {
+        fun backupApp(packageName: String, modes: Map<ProfileTarget, Int>): ProfileBatch {
+            modes.forEach { (target, mode) ->
+                require(target.packageName == packageName && target.user.id != 0) {
+                    "Select other-profile copies of this app only"
+                }
+                ProfileData.fromMode(mode)
+            }
+            return plan(modes.keys.toList(), modes.keys.map { it.key }.toSet(), false)
+        }
+
         fun compatibleSnapshots(target: ProfileTarget, snapshots: List<ProfileSnapshot>): List<ProfileSnapshot> =
             snapshots.mapNotNull { snapshot -> runCatching {
                 ProfileRules.requireRestore(snapshot.target, target)

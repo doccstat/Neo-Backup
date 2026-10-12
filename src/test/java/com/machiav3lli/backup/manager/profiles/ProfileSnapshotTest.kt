@@ -42,11 +42,13 @@ class ProfileSnapshotTest {
         }
     }
 
-    @Test fun checksEncodingAndRequiresCredentialData() {
+    @Test fun checksEncodingAndAllowsEachDataTypeWithoutCredentialData() {
         assertThrows(IllegalArgumentException::class.java) { ProfileEncoding(compression = "unknown") }
         assertThrows(IllegalArgumentException::class.java) { ProfileEncoding(encryption = "password") }
-        assertThrows(IllegalArgumentException::class.java) {
-            snapshot.copy(archives = listOf(archive.copy(kind = ProfileData.MEDIA, file = "media_files.tar")))
+        for (kind in ProfileData.entries) {
+            val partial = snapshot.copy(archives = listOf(archive.copy(kind = kind, file = kind.archiveName + ".tar")))
+            assertEquals(partial, Json.decodeFromString<ProfileSnapshot>(Json.encodeToString(partial)))
+            assertEquals(listOf(kind), partial.archives.map { it.kind })
         }
     }
 

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 package com.machiav3lli.backup.utils
 
+import com.machiav3lli.backup.MODE_APK
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -21,6 +22,18 @@ class ProfileTargetTest {
         apks = listOf("/data/app/base.apk"),
         signers = listOf("a".repeat(64)),
     )
+
+    @Test
+    fun selectedModesIncludeOnlyTheCheckedDataTypes() {
+        for (bits in 1 until (1 shl ProfileData.entries.size)) {
+            val selected = ProfileData.entries.filterIndexed { index, _ -> bits and (1 shl index) != 0 }.toSet()
+            val mode = selected.fold(0) { mask, kind -> mask or kind.mode }
+            assertEquals(selected, ProfileData.fromMode(mode))
+        }
+        for (bad in listOf(0, MODE_APK, MODE_APK or ProfileData.CE.mode, 1 shl 20, -1)) {
+            assertThrows(IllegalArgumentException::class.java) { ProfileData.fromMode(bad) }
+        }
+    }
 
     @Test
     fun keyIncludesRealUserIdAndSerial() {

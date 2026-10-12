@@ -46,6 +46,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -78,6 +79,7 @@ import com.machiav3lli.backup.manager.handler.ShellCommands
 import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
 import com.machiav3lli.backup.manager.handler.ShellHandler
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.runAsRoot
+import com.machiav3lli.backup.manager.profiles.ProfileSnapshot
 import com.machiav3lli.backup.manager.tasks.BackupActionTask
 import com.machiav3lli.backup.manager.tasks.RestoreActionTask
 import com.machiav3lli.backup.ui.activities.NeoActivity
@@ -115,6 +117,7 @@ import com.machiav3lli.backup.utils.BackupShareUtils
 import com.machiav3lli.backup.utils.TraceUtils
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.utils.infoChips
+import com.machiav3lli.backup.utils.modesToString
 import com.machiav3lli.backup.viewmodels.AppVM
 import timber.log.Timber
 
@@ -137,6 +140,8 @@ fun AppPage(
     val dismissNow by viewModel.dismissNow
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarVisible = snackbarText.isNotEmpty()
+    val profiles by viewModel.profiles.collectAsState()
+    val busy = snackbarVisible || profiles.busy
     val coroutineScope = rememberCoroutineScope()
     val columns = 4
 
@@ -223,7 +228,7 @@ fun AppPage(
                         )
                     }
                     InfoChipsBlock(list = pkg.infoChips())
-                    if (snackbarVisible)
+                    if (busy)
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
                             trackColor = MaterialTheme.colorScheme.surface,
@@ -452,7 +457,7 @@ fun AppPage(
                         IconTextButton(
                             icon = Phosphor.ArchiveTray,
                             description = stringResource(id = R.string.backup),
-                            enabled = !snackbarVisible,
+                            enabled = !busy,
                             aspectRatio = 4f,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -501,13 +506,33 @@ fun AppPage(
                         )
                     }
                 }
+                if (profiles.message.isNotBlank() || profiles.result.isNotBlank()) item(span = { GridItemSpan(columns) }) {
+                    Text(listOf(profiles.message, profiles.result).filter { it.isNotBlank() }.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                items(profiles.snapshots, key = { "${it.target.key}/${it.id}" }, span = { GridItemSpan(columns) }) { snapshot ->
+                    Card {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.profile_backup_title,
+                                snapshot.target.user.name, snapshot.target.user.id)) },
+                            supportingContent = { Text("${snapshot.created}\n" +
+                                modesToString(context, snapshot.archives.map { it.kind.mode })) },
+                            trailingContent = {
+                                TextButton(enabled = !busy, onClick = {
+                                    dialogProps.value = Pair(DialogMode.RESTORE, snapshot)
+                                    openDialog.value = true
+                                }) { Text(stringResource(R.string.restore)) }
+                            },
+                        )
+                    }
+                }
                 this.items(
                     items = pkg.backupsNewestFirst,
                     span = { GridItemSpan(columns) }) {
                     BackupItem(
                         it,
                         onRestore = { item ->
-                            pkg.let { app ->
+                            if (!busy) pkg.let { app ->
                                 if (!app.isSpecial && !app.isInstalled
                                     && !item.hasApk && item.hasAppData
                                 ) {
@@ -546,8 +571,10 @@ fun AppPage(
                             BackupDialogUI(
                                 appPackage = pkg,
                                 openDialogCustom = openDialog,
-                            ) { mode ->
-                                if (pref_useWorkManagerForSingleManualJob.value) {
+                                otherProfiles = profiles.targets.filter { it.user.id != currentProfile },
+                                profileMessage = profiles.message,
+                            ) { mode, otherProfiles ->
+                                if (otherProfiles.isEmpty() && pref_useWorkManagerForSingleManualJob.value) {
                                     mActivity.startBatchAction(
                                         true,
                                         listOf(packageName),
@@ -555,16 +582,25 @@ fun AppPage(
                                     )
                                 } else {
                                     BackupActionTask(
-                                        pkg, mActivity, NeoApp.shellHandler!!, mode,
+                                        pkg, mActivity, NeoApp.shellHandler!!, mode, otherProfiles,
                                     ) { message ->
                                         viewModel.setSnackbarText(message)
+                                        if (message.isEmpty()) viewModel.refreshProfiles()
                                     }.execute()
                                 }
                             }
                         }
 
                         DialogMode.RESTORE        -> {
-                            RestoreDialogUI(
+                            if (obj is ProfileSnapshot) ActionsDialogUI(
+                                titleText = stringResource(R.string.profile_confirm_restore),
+                                messageText = "${pkg.packageLabel}\nUser ${obj.target.user.id}, serial ${obj.target.user.serial}, UID ${obj.target.uid}\n" +
+                                    "${obj.created} (${obj.id})\n${modesToString(context, obj.archives.map { it.kind.mode })}\n\n" +
+                                    stringResource(R.string.profile_restore_warning),
+                                onDismiss = { openDialog.value = false },
+                                primaryText = stringResource(R.string.profile_replace_data),
+                                primaryAction = { viewModel.restoreProfile(obj) },
+                            ) else RestoreDialogUI(
                                 appPackage = pkg,
                                 backup = obj as Backup,
                                 openDialogCustom = openDialog,

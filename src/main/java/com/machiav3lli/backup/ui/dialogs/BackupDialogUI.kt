@@ -32,7 +32,10 @@ import com.machiav3lli.backup.R
 import com.machiav3lli.backup.batchModesSequence
 import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.entity.Package
+import com.machiav3lli.backup.utils.ProfileData
+import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.utils.backupModeIfActive
+import com.machiav3lli.backup.utils.modeToString
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 
@@ -40,7 +43,9 @@ import kotlinx.collections.immutable.toPersistentMap
 fun BackupDialogUI(
     appPackage: Package,
     openDialogCustom: MutableState<Boolean>,
-    onAction: (mode: Int) -> Unit,
+    otherProfiles: List<ProfileTarget>,
+    profileMessage: String,
+    onAction: (mode: Int, profiles: Map<ProfileTarget, Int>) -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -78,12 +83,25 @@ fun BackupDialogUI(
         )
     }
 
+    val entries = modePairs.mapKeys { (mode, _) -> Pair<ProfileTarget?, Int>(null, mode) }.toMutableMap()
+    otherProfiles.forEach { target ->
+        ProfileData.entries.forEach { kind ->
+            entries[target to kind.mode] = stringResource(R.string.profile_backup_option,
+                modeToString(context, kind.mode), target.user.name, target.user.id)
+        }
+    }
     MultiSelectionDialogUI(
         titleText = appPackage.packageLabel,
-        entryMap = modePairs.toPersistentMap(),
-        selectedItems = selectedMode.toPersistentList(),
+        entryMap = entries.toPersistentMap(),
+        selectedItems = selectedMode.filter { it != MODE_UNSET }.map { Pair<ProfileTarget?, Int>(null, it) }.toPersistentList(),
         openDialogCustom = openDialogCustom,
-    ) {
-        onAction(it.fold(MODE_UNSET) { acc, s -> acc xor s }) // TODO Add action type?
+        messageText = listOf(profileMessage,
+            if (otherProfiles.isNotEmpty()) stringResource(R.string.profile_backup_notice) else "")
+            .filter { it.isNotBlank() }.joinToString("\n"),
+    ) { selected ->
+        val ownerMode = selected.filter { it.first == null }.fold(MODE_UNSET) { bits, choice -> bits or choice.second }
+        val profiles = selected.filter { it.first != null }.groupBy { requireNotNull(it.first) }
+            .mapValues { (_, choices) -> choices.fold(MODE_UNSET) { bits, choice -> bits or choice.second } }
+        if (ownerMode != MODE_UNSET || profiles.isNotEmpty()) onAction(ownerMode, profiles)
     }
 }
