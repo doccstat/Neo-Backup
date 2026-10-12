@@ -58,11 +58,11 @@ object ProfileRules {
 
     fun requireSameInstallation(expected: ProfileTarget, actual: ProfileTarget) {
         require(expected.user.id == actual.user.id && expected.user.serial == actual.user.serial) {
-            "User changed or was recreated; refresh Profiles"
+            "User changed or was recreated; refresh apps"
         }
         require(actual.user.unlocked) { "Target user is locked or stopped" }
         require(expected.packageName == actual.packageName && expected.uid == actual.uid) {
-            "Package installation changed; refresh Profiles"
+            "Package installation changed; refresh apps"
         }
         require(expected.versionCode == actual.versionCode && expected.signers.sorted() == actual.signers.sorted()) {
             "Installed version or signing identity changed"

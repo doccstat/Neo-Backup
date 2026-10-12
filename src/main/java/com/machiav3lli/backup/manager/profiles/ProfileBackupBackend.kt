@@ -180,12 +180,12 @@ class ProfileBackupBackend(private val context: Context) {
         }
     }
 
-    suspend fun restore(target: ProfileTarget, selected: Entry) = ProfileOperationLocks.forPackage(target.packageName).withLock {
+    suspend fun restore(target: ProfileTarget, selected: ProfileSnapshot) = ProfileOperationLocks.forPackage(target.packageName).withLock {
         require(!target.packageName.startsWith("com.machiav3lli.backup")) { "Neo cannot restore itself" }
         // Read the manifest again from our own exact profile partition, never trust a UI path or stale list index.
-        val entry = snapshots(target).singleOrNull { it.snapshot.id == selected.snapshot.id }
+        val entry = snapshots(target).singleOrNull { it.snapshot.id == selected.id }
             ?: error("Selected snapshot disappeared")
-        check(entry.snapshot == selected.snapshot || json.encodeToString(entry.snapshot) == json.encodeToString(selected.snapshot)) {
+        check(entry.snapshot == selected || json.encodeToString(entry.snapshot) == json.encodeToString(selected)) {
             "Snapshot changed since confirmation"
         }
         val source = entry.snapshot

@@ -68,7 +68,7 @@ Till the version 0.9.3 there's been no structural change in how the app handles 
 
 ## Fork development
 
-- [Experimental single-owner profile snapshots](PROFILE_BACKUPS.md)
+- [Profiles in the app lists and experimental bulk data snapshots](PROFILE_BACKUPS.md)
 - [Regression tests](tests/README.md)
 - [Separate, pinned-certificate release signing](SIGNING.md)
 

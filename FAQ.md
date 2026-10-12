@@ -989,22 +989,27 @@ You can try to clone NB into it, but it is not recommended.
 
 This also applies to OEM features such as Motorola App Clone when they use a
 separate Android user/profile. Cloning NB is not a supported way to manage both
-copies: the package list is scoped to the profile hosting NB. Root access,
-SUSFS, and signature-verification patches do not make NB's catalog profile-aware.
+copies: the legacy catalog is scoped to the profile hosting NB. Root access,
+SUSFS, and signature-verification patches do not make that catalog profile-aware.
 
 This fork derives the running profile and package metadata profile from Android
 UIDs, instead of hidden API reflection or data-directory names. App pausing
 also checks numeric UIDs against the hosting profile, excludes system UIDs in
 secondary profiles, and keeps resume PIDs separate and profile-checked.
 
-The owner-profile build also has an **experimental Profiles screen**. It uses
-one Neo instance to discover unlocked Android users and their installed
-third-party apps through a root-only, read-only package/user probe. Profile
+The owner-profile build also has an **experimental profile selector on Home,
+Backup and Restore**, not a separate Profiles tab. Choose one user or **All
+profiles** to list installed third-party apps, search and select multiple rows,
+and run bulk data backup/restore. One Neo instance discovers unlocked users
+through a root-only, read-only package/user probe. Profile
 snapshots are stored below a separate user-ID-plus-serial namespace, rather
 than the legacy package-name-only catalog. Before a manual data backup or
 restore it rechecks the user, UID, version, signer, paths, unlock state,
-ownership and SELinux metadata. Restores are data-only and same-user/same-
-installation only; the screen never installs APKs or grants runtime permissions.
+ownership and SELinux metadata. Batches preserve each user/serial/package
+identity, pin restore snapshots at confirmation, and stop at the first failure.
+Restores are data-only and same-user/same-installation only; profile operations
+never install APKs or grant runtime permissions. **Current profile · existing
+backups** retains the original owner controls and catalog.
 Legacy cleanup skips its reserved subtree; legacy schedules/retention are not
 used for these snapshots. See [profile usage and limitations](PROFILE_BACKUPS.md).
 
@@ -1015,8 +1020,8 @@ version. A visible snapshot is not proof of an isolated, working restore until
 an end-to-end test passes on the target device.
 
 The upstream advice below concerns separate Neo installations, not this fork's
-owner-only Profiles screen. No per-profile root-policy change is required by
-that screen.
+owner-hosted profile-aware app lists. No per-profile root-policy change is
+required by those lists.
 
 Root should be enable in work-profile by setting - Superuser "Multi-User Mode" to "Device Owner Managed" or "User-Independent" in Magisk App settings.
 

@@ -94,7 +94,7 @@ import com.machiav3lli.backup.viewmodels.AppVM
 import com.machiav3lli.backup.viewmodels.BackupBatchVM
 import com.machiav3lli.backup.viewmodels.ExportsVM
 import com.machiav3lli.backup.viewmodels.HomeVM
-import com.machiav3lli.backup.viewmodels.ProfilesVM
+import com.machiav3lli.backup.viewmodels.ProfileAppsVM
 import com.machiav3lli.backup.viewmodels.LogsVM
 import com.machiav3lli.backup.viewmodels.RestoreBatchVM
 import com.machiav3lli.backup.viewmodels.ScheduleVM
@@ -668,7 +668,7 @@ val viewModelsModule = module {
     single { SelectionsRepository(NeoApp.backupRoot) }
     viewModelOf(::ActivityVM)
     viewModelOf(::HomeVM)
-    viewModelOf(::ProfilesVM)
+    viewModelOf(::ProfileAppsVM)
     viewModelOf(::BackupBatchVM)
     viewModelOf(::RestoreBatchVM)
     viewModelOf(::SchedulesVM)

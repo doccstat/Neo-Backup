@@ -16,7 +16,6 @@ import com.machiav3lli.backup.ui.compose.icons.phosphor.House
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Infinity
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Key
 import com.machiav3lli.backup.ui.compose.icons.phosphor.SlidersHorizontal
-import com.machiav3lli.backup.ui.compose.icons.phosphor.User
 import com.machiav3lli.backup.ui.compose.icons.phosphor.UserGear
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Wrench
 import com.machiav3lli.backup.ui.pages.AdvancedPrefsPage
@@ -26,7 +25,6 @@ import com.machiav3lli.backup.ui.pages.SchedulerPage
 import com.machiav3lli.backup.ui.pages.ServicePrefsPage
 import com.machiav3lli.backup.ui.pages.ToolsPrefsPage
 import com.machiav3lli.backup.ui.pages.UserPrefsPage
-import com.machiav3lli.backup.ui.pages.ProfilesPage
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.viewmodels.BackupBatchVM
 import com.machiav3lli.backup.viewmodels.RestoreBatchVM
@@ -64,11 +62,6 @@ sealed class NavItem(
     data object Scheduler :
         NavItem(R.string.sched_title, Phosphor.CalendarX, "scheduler", {
             SchedulerPage()
-        })
-
-    data object Profiles :
-        NavItem(R.string.profiles, Phosphor.User, "profiles", {
-            ProfilesPage()
         })
 
     data object UserPrefs :

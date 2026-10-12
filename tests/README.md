@@ -12,7 +12,11 @@ or process-group IDs. `ProfileTargetTest` exercises actual profile/installation,
 path and archive-member policy. `ProfileSnapshotTest` checks manifest round-trips
 and invalid JSON/encoding/identity, and `ProfileTarTest` runs the actual tar
 validator/normalizer with corrupt, duplicate, traversal, link, set-ID and
-file/directory-conflict fixtures. These tests do not execute root commands.
+file/directory-conflict fixtures. `ProfileBatchTest` covers same-package copies
+in users 0/900/901, serial 10 versus ID 900, missing/hidden selections, locked/
+recreated installations, exact compatible snapshot pinning, all-member identity
+preflight, sequential progress and stopping without retries on failure/cancel.
+These 45 tests do not execute root commands.
 
 Run the real pause script against synthetic process and open-file tables with
 Python 3 and Bash:
@@ -53,7 +57,8 @@ python3 tests/test_profile_rules.py -v
 ```
 
 The Python checks inspect integration wiring (vault exclusion, shared locks,
-release keep rule and confirmation/owner gates); they are not a duplicate
+release keep rule, confirmation/owner gates, existing-page profile selector and
+exclusion from legacy package workers); these six checks are not a duplicate
 implementation of the Kotlin policy and do not execute Android code.
 
 The separate [release-signing helper](../SIGNING.md) has seven offline tests in
@@ -63,6 +68,6 @@ to overwrite an existing APK. They use a disposable in-memory fixture key and
 mock Java; actual release signing still needs `apksigner verify`.
 
 These checks do **not** prove end-to-end backup/restore isolation. Before using
-the profile screen, test with disposable app data and independent backup
+the profile-aware app lists, test with disposable app data and independent backup
 folders. APK code can be shared across profiles even when private data is
 separate; APK installation remains outside this backend.

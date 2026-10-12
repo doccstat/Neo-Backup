@@ -15,7 +15,7 @@ import kotlinx.serialization.json.Json
 class ProfileDiscovery(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = false }
     private fun probe(arguments: String): String {
-        check(AndroidProfile.fromUid(Process.myUid()) == 0) { "Open Profiles from Neo in owner user 0" }
+        check(AndroidProfile.fromUid(Process.myUid()) == 0) { "Choose profiles from Neo in owner user 0" }
         val apk = ProfileRules.quote(context.applicationInfo.sourceDir)
         val command = "CLASSPATH=$apk /system/bin/app_process /system/bin " +
             "com.machiav3lli.backup.manager.profiles.ProfileProbe $arguments"
