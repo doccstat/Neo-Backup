@@ -56,6 +56,12 @@ The Python checks inspect integration wiring (vault exclusion, shared locks,
 release keep rule and confirmation/owner gates); they are not a duplicate
 implementation of the Kotlin policy and do not execute Android code.
 
+The separate [release-signing helper](../SIGNING.md) has seven offline tests in
+`test_release_signing.py` for credential/pin validation, sealed in-memory key
+handoff, old/new build-tools verification formats, failure cleanup and refusing
+to overwrite an existing APK. They use a disposable in-memory fixture key and
+mock Java; actual release signing still needs `apksigner verify`.
+
 These checks do **not** prove end-to-end backup/restore isolation. Before using
 the profile screen, test with disposable app data and independent backup
 folders. APK code can be shared across profiles even when private data is

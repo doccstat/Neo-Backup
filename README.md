@@ -66,6 +66,12 @@ Version 4.0.0 marks a full overhaul of the app structure and thus breaks compati
 
 Till the version 0.9.3 there's been no structural change in how the app handles backup/restore. So you could use that version to restore the old backups, then move to the newest version and renew your backups so that they'll stay compatible as long as the logic of the app doesn't radically change.
 
+## Fork development
+
+- [Experimental single-owner profile snapshots](PROFILE_BACKUPS.md)
+- [Regression tests](tests/README.md)
+- [Separate, pinned-certificate release signing](SIGNING.md)
+
 ## Community :speech_balloon:
 
 You can join either our [Telegram](https://t.me/neo_backup) or [Matrix](https://matrix.to/#/#neo-backup:matrix.org) groups to make suggestions, ask questions, receive news, install test builds, or just chat.
