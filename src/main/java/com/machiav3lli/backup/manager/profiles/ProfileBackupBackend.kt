@@ -3,12 +3,15 @@ package com.machiav3lli.backup.manager.profiles
 
 import android.content.Context
 import com.machiav3lli.backup.NeoApp
+import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.manager.handler.ShellHandler
 import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.utils.ProfileRules.quote
 import com.machiav3lli.backup.utils.ProfileTarget
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -96,10 +99,27 @@ class ProfileBackupBackend(private val context: Context) {
         return folder
     }
 
-    fun snapshots(target: ProfileTarget): List<Entry> {
-        val folder = appFolder(target, false) ?: return emptyList()
+    fun snapshots(packageName: String): List<Entry> {
+        ProfileRules.requirePackage(packageName)
+        val root = NeoApp.backupRoot ?: return emptyList()
+        StorageFile.invalidateCache(root)
+        val vault = root.findFile(ProfileRules.VAULT) ?: return emptyList()
+        return vault.listFiles(useCache = false).filter {
+            it.isDirectory && it.name?.matches(Regex("user-[0-9]+-serial-[0-9]+")) == true
+        }.flatMap { partition ->
+            StorageFile.invalidateCache(partition)
+            val folder = partition.findFile(packageName) ?: return@flatMap emptyList()
+            readSnapshots(folder, packageName, requireNotNull(partition.name))
+        }.sortedByDescending { it.snapshot.created }
+    }
+
+    private fun snapshots(target: ProfileTarget): List<Entry> =
+        appFolder(target, false)?.let { readSnapshots(it, target.packageName, target.user.storageKey) }.orEmpty()
+
+    private fun readSnapshots(folder: StorageFile, packageName: String, sourceUser: String): List<Entry> {
         StorageFile.invalidateCache(folder)
         return folder.listFiles(useCache = false).filter { it.isDirectory }.mapNotNull { dir ->
+            StorageFile.invalidateCache(dir)
             val manifest = dir.findFile(ProfileRules.MANIFEST) ?: return@mapNotNull null // interrupted write, not a backup
             val bytes = (manifest.inputStream() ?: error("Cannot read profile manifest")).use { input ->
                 val buffer = java.io.ByteArrayOutputStream()
@@ -113,7 +133,8 @@ class ProfileBackupBackend(private val context: Context) {
                 buffer.toByteArray()
             }
             val snapshot = json.decodeFromString<ProfileSnapshot>(bytes.decodeToString())
-            check(snapshot.target.key == target.key && snapshot.id == dir.name) { "Profile manifest identity mismatch" }
+            check(snapshot.target.packageName == packageName && snapshot.target.user.storageKey == sourceUser &&
+                snapshot.id == dir.name) { "Profile manifest identity mismatch" }
             Entry(snapshot, dir)
         }.sortedByDescending { it.snapshot.created }
     }
@@ -181,54 +202,89 @@ class ProfileBackupBackend(private val context: Context) {
         }
     }
 
-    suspend fun restore(target: ProfileTarget, selected: ProfileSnapshot) = ProfileOperationLocks.forPackage(target.packageName).withLock {
-        require(!target.packageName.startsWith("com.machiav3lli.backup")) { "Neo cannot restore itself" }
-        // Read the manifest again from our own exact profile partition, never trust a UI path or stale list index.
-        val entry = snapshots(target).singleOrNull { it.snapshot.id == selected.id }
-            ?: error("Selected snapshot disappeared")
-        check(entry.snapshot == selected || json.encodeToString(entry.snapshot) == json.encodeToString(selected)) {
-            "Snapshot changed since confirmation"
-        }
-        val source = entry.snapshot
-        val live = discovery.current(target)
-        ProfileRules.requireRestore(source.target, live)
-        val before = targetDirectories(live, source.archives.map { it.kind }.toSet(), true)
-        val staging = File(context.cacheDir, "profile-restore-${UUID.randomUUID()}")
-        check(staging.mkdir()) { "Cannot create private restore staging directory" }
-        try {
-            // Verify and privately pin EVERY archive before stopping the app or touching any target data.
-            source.archives.forEach { archive ->
+    suspend fun restore(
+        target: ProfileTarget, selected: ProfileSnapshot,
+        kinds: Set<ProfileData> = selected.archives.map { it.kind }.toSet(),
+    ) {
+        require(kinds.isNotEmpty() && selected.archives.map { it.kind }.containsAll(kinds)) { "Data type not in backup" }
+        restoreData(target, kinds) { live, staging ->
+            // Read SOURCE storage, independent of whether that user/installation still exists.
+            val entry = snapshots(selected.target).singleOrNull { it.snapshot.id == selected.id }
+                ?: error("Selected snapshot disappeared")
+            check(entry.snapshot == selected) { "Snapshot changed since confirmation" }
+            ProfileRules.requireRestore(entry.snapshot.target, live)
+            entry.snapshot.archives.filter { it.kind in kinds }.forEach { archive ->
                 val input = entry.directory.findFile(archive.file)?.inputStream() ?: error("Missing ${archive.file}")
                 val staged = File(staging, archive.file)
                 val (size, hash) = input.use { data -> staged.outputStream().use { digest(data, it) } }
                 check(size == archive.bytes && hash == archive.sha256) { "Archive checksum mismatch: ${archive.file}" }
-                ProfileArchiveCodec(archive.encoding).input(staged.inputStream()).use { decoded ->
-                    File(staging, archive.kind.archiveName + ".checked.tar").outputStream().use { checked ->
-                        ProfileTar.normalize(decoded, checked)
-                    }
-                }
-                check(staged.delete()) { "Cannot remove encoded staging file" }
+                normalize(staging, archive.kind, staged, ProfileArchiveCodec(archive.encoding))
             }
-            discovery.current(live)
+        }
+    }
+
+    suspend fun restoreLegacy(target: ProfileTarget, selected: Backup, kinds: Set<ProfileData>) {
+        require(kinds.isNotEmpty() && selected.profileData().containsAll(kinds)) { "Data type not in backup" }
+        restoreData(target, kinds) { live, staging ->
+            val source = Backup.createFrom(requireNotNull(selected.file) { "Missing backup properties file" })
+                ?: error("Selected backup disappeared")
+            check(source.toSerialized() == selected.toSerialized()) { "Backup changed since confirmation" }
+            ProfileRules.requireRestoreApp(source.packageName, source.versionCode.toLong(), live)
+            // Legacy metadata has no signer/digest. UI explicitly warns to use trusted backups only.
+            val codec = ProfileArchiveCodec.legacy(source)
+            val folder = requireNotNull(source.dir) { "Missing backup directory" }
+            StorageFile.invalidateCache(folder)
+            kinds.forEach { kind ->
+                val name = kind.archiveName + codec.encoding.suffix
+                val input = folder.findFile(name)?.inputStream() ?: error("Missing $name")
+                val staged = File(staging, name)
+                input.use { data -> staged.outputStream().use { data.copyTo(it) } }
+                normalize(staging, kind, staged, codec)
+            }
+        }
+    }
+
+    private fun normalize(staging: File, kind: ProfileData, encoded: File, codec: ProfileArchiveCodec) {
+        codec.input(encoded.inputStream()).use { decoded ->
+            File(staging, kind.archiveName + ".checked.tar").outputStream().use { checked ->
+                ProfileTar.normalize(decoded, checked)
+            }
+        }
+        check(encoded.delete()) { "Cannot remove encoded staging file" }
+    }
+
+    private suspend fun restoreData(
+        target: ProfileTarget, kinds: Set<ProfileData>, prepare: (ProfileTarget, File) -> Unit,
+    ) = ProfileOperationLocks.forPackage(target.packageName).withLock {
+        require(!target.packageName.startsWith("com.machiav3lli.backup")) { "Neo cannot restore itself" }
+        val live = discovery.current(target)
+        val before = targetDirectories(live, kinds, true)
+        val staging = File(context.cacheDir, "profile-restore-${UUID.randomUUID()}")
+        check(staging.mkdir()) { "Cannot create private restore staging directory" }
+        try {
+            // Decode, validate and privately pin ALL selected archives before any stop/deletion.
+            prepare(live, staging)
+            currentCoroutineContext().ensureActive()
             check(before == targetDirectories(live, before.keys, true)) { "Restore targets changed" }
             root(ProfileRules.stopCommand(live))
             check(before == targetDirectories(live, before.keys, true)) { "Restore targets changed after stop" }
-            source.archives.forEach { archive ->
+            kinds.forEach { kind ->
+                currentCoroutineContext().ensureActive()
                 discovery.current(live)
-                val dir = before.getValue(archive.kind)
-                check(directory(live, archive.kind) == dir) { "Target directory was replaced" }
+                val dir = before.getValue(kind)
+                check(directory(live, kind) == dir) { "Target directory was replaced" }
                 val members = "$toybox find ${quote(dir.path)} -mindepth 1 -maxdepth 1 " +
                     protectedNames.joinToString(" ") { "! -name ${quote(it)}" }
                 root("$members -exec $toybox rm -rf -- {} +")
                 check(root("$members -print").isEmpty()) { "Target could not be cleared; extraction refused" }
                 try {
-                    File(staging, archive.kind.archiveName + ".checked.tar").inputStream().use { input ->
+                    File(staging, kind.archiveName + ".checked.tar").inputStream().use { input ->
                         val (code, err) = ShellHandler.runAsRootPipeInCollectErr(input,
                             "exec $toybox tar -x -p -o -f - -C ${quote(dir.path)}")
-                        check(code == 0) { "Extraction failed for ${archive.kind}: $err" }
+                        check(code == 0) { "Extraction failed for $kind: $err" }
                     }
                 } finally {
-                    // Preserve this target's existing UID/GID/context, especially OEM external/media metadata.
+                    // Always use DESTINATION metadata, never archive/source UID or SELinux labels.
                     root("$members -exec $toybox chown -R ${dir.uid}:${dir.gid} {} + && " +
                         "$members -exec chcon -R -h ${quote(dir.label)} {} + && " +
                         "$toybox chmod ${dir.mode} ${quote(dir.path)}")

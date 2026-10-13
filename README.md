@@ -68,7 +68,7 @@ Till the version 0.9.3 there's been no structural change in how the app handles 
 
 ## Fork development
 
-- [Other-profile data options in the app’s Backup dialog](PROFILE_BACKUPS.md)
+- [Per-profile backup options and portable data restore in the app dialogs](PROFILE_BACKUPS.md)
 - [Regression tests](tests/README.md)
 - [Separate, pinned-certificate release signing](SIGNING.md)
 

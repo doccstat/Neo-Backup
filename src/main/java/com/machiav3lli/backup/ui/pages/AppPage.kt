@@ -114,6 +114,7 @@ import com.machiav3lli.backup.ui.dialogs.BaseDialog
 import com.machiav3lli.backup.ui.dialogs.RestoreDialogUI
 import com.machiav3lli.backup.ui.dialogs.StringInputDialogUI
 import com.machiav3lli.backup.utils.BackupShareUtils
+import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.utils.TraceUtils
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
 import com.machiav3lli.backup.utils.infoChips
@@ -506,8 +507,8 @@ fun AppPage(
                         )
                     }
                 }
-                if (profiles.message.isNotBlank() || profiles.result.isNotBlank()) item(span = { GridItemSpan(columns) }) {
-                    Text(listOf(profiles.message, profiles.result).filter { it.isNotBlank() }.joinToString("\n"),
+                if (profiles.message.isNotBlank() || profiles.historyMessage.isNotBlank() || profiles.result.isNotBlank()) item(span = { GridItemSpan(columns) }) {
+                    Text(listOf(profiles.message, profiles.historyMessage, profiles.result).filter { it.isNotBlank() }.joinToString("\n"),
                         style = MaterialTheme.typography.bodySmall)
                 }
                 items(profiles.snapshots, key = { "${it.target.key}/${it.id}" }, span = { GridItemSpan(columns) }) { snapshot ->
@@ -534,7 +535,7 @@ fun AppPage(
                         onRestore = { item ->
                             if (!busy) pkg.let { app ->
                                 if (!app.isSpecial && !app.isInstalled
-                                    && !item.hasApk && item.hasAppData
+                                    && !item.hasApk && item.hasAppData && profiles.targets.isEmpty()
                                 ) {
                                     snackbarHostState.show(
                                         coroutineScope = coroutineScope,
@@ -592,31 +593,20 @@ fun AppPage(
                         }
 
                         DialogMode.RESTORE        -> {
-                            if (obj is ProfileSnapshot) ActionsDialogUI(
-                                titleText = stringResource(R.string.profile_confirm_restore),
-                                messageText = "${pkg.packageLabel}\nUser ${obj.target.user.id}, serial ${obj.target.user.serial}, UID ${obj.target.uid}\n" +
-                                    "${obj.created} (${obj.id})\n${modesToString(context, obj.archives.map { it.kind.mode })}\n\n" +
-                                    stringResource(R.string.profile_restore_warning),
-                                onDismiss = { openDialog.value = false },
-                                primaryText = stringResource(R.string.profile_replace_data),
-                                primaryAction = { viewModel.restoreProfile(obj) },
-                            ) else RestoreDialogUI(
+                            RestoreDialogUI(
                                 appPackage = pkg,
-                                backup = obj as Backup,
+                                backup = obj as? Backup,
+                                snapshot = obj as? ProfileSnapshot,
+                                targets = profiles.targets,
+                                profileMessage = profiles.message,
                                 openDialogCustom = openDialog,
-                            ) { mode ->
-                                if (pref_useWorkManagerForSingleManualJob.value) {
-                                    mActivity.startBatchAction(
-                                        false,
-                                        listOf(packageName),
-                                        listOf(mode)
-                                    )
-                                } else {
-                                    obj.let {
-                                        RestoreActionTask(
-                                            pkg, mActivity, NeoApp.shellHandler!!, mode,
-                                            it
-                                        ) { message ->
+                            ) { mode, target ->
+                                when {
+                                    obj is ProfileSnapshot -> viewModel.restoreProfile(requireNotNull(target), obj, ProfileData.fromMode(mode))
+                                    target != null -> viewModel.restoreLegacy(target, obj as Backup, ProfileData.fromMode(mode))
+                                    else -> {
+                                        // Keep the exact confirmed legacy backup; the batch worker chooses latest instead.
+                                        RestoreActionTask(pkg, mActivity, NeoApp.shellHandler!!, mode, obj as Backup) { message ->
                                             viewModel.setSnackbarText(message)
                                         }.execute()
                                     }

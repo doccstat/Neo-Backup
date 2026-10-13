@@ -34,9 +34,9 @@ import com.machiav3lli.backup.manager.handler.BackupRestoreHelper
 import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
 import com.machiav3lli.backup.manager.handler.showNotification
 import com.machiav3lli.backup.manager.profiles.ProfileBackupBackend
-import com.machiav3lli.backup.manager.profiles.ProfileBatch
 import com.machiav3lli.backup.manager.profiles.ProfileDiscovery
 import com.machiav3lli.backup.manager.profiles.ProfileSnapshot
+import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.ui.activities.NeoActivity
 import com.machiav3lli.backup.utils.SystemUtils
@@ -102,6 +102,7 @@ class AppVM(
         val targets: List<ProfileTarget> = emptyList(),
         val snapshots: List<ProfileSnapshot> = emptyList(),
         val message: String = "",
+        val historyMessage: String = "",
         val result: String = "",
         val busy: Boolean = false,
     )
@@ -119,51 +120,50 @@ class AppVM(
         profileLoad?.cancel()
         if (currentProfile != 0) return
         val pn = packageName.value
-        profiles.update { it.copy(targets = emptyList(), snapshots = emptyList(),
+        profiles.update { it.copy(targets = emptyList(), snapshots = emptyList(), historyMessage = "",
             message = NeoApp.context.getString(R.string.profile_loading)) }
         profileLoad = viewModelScope.launch {
-            try {
-                val loaded = withContext(Dispatchers.IO) {
-                    val discovery = ProfileDiscovery(NeoApp.context)
-                    val backend = ProfileBackupBackend(NeoApp.context)
-                    val messages = mutableListOf<String>()
-                    val targets = discovery.users().flatMap { user ->
-                        if (!user.unlocked) {
-                            messages += "User ${user.id} is locked/stopped."
-                            emptyList()
-                        } else try { discovery.apps(user).filter { it.packageName == pn } }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { messages += "User ${user.id}: ${e.message}"; emptyList() }
+            launch {
+                try {
+                    val copies = withContext(Dispatchers.IO) { ProfileDiscovery(NeoApp.context).copies(pn) }
+                    profiles.update { it.copy(targets = copies.targets, message = copies.messages.joinToString("\n")) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { profiles.update { it.copy(message = "Other profiles unavailable: ${e.message}") } }
+            }
+            // History neither blocks target choices nor depends on the source user still existing.
+            launch {
+                try {
+                    val snapshots = withContext(Dispatchers.IO) {
+                        ProfileBackupBackend(NeoApp.context).snapshots(pn).map { it.snapshot }
                     }
-                    val snapshots = targets.flatMap { target ->
-                        if (NeoApp.backupRoot == null) emptyList() else try {
-                            ProfileBatch.compatibleSnapshots(target, backend.snapshots(target).map { it.snapshot })
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { messages += "User ${target.user.id}: ${e.message}"; emptyList() }
-                    }
-                    Profiles(targets, snapshots, messages.joinToString("\n"))
-                }
-                profiles.update { it.copy(targets = loaded.targets, snapshots = loaded.snapshots, message = loaded.message) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { profiles.update { it.copy(message = "Other profiles unavailable: ${e.message}") } }
+                    profiles.update { it.copy(snapshots = snapshots) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { profiles.update { it.copy(historyMessage = "Profile history unavailable: ${e.message}") } }
+            }
         }
     }
 
-    fun restoreProfile(snapshot: ProfileSnapshot) {
-        if (profiles.value.busy || snapshot.target.packageName != packageName.value) return
+    fun restoreProfile(target: ProfileTarget, snapshot: ProfileSnapshot, kinds: Set<ProfileData>) =
+        runProfileRestore(target) { it.restore(target, snapshot, kinds) }
+
+    fun restoreLegacy(target: ProfileTarget, backup: Backup, kinds: Set<ProfileData>) =
+        runProfileRestore(target) { it.restoreLegacy(target, backup, kinds) }
+
+    private fun runProfileRestore(target: ProfileTarget, action: suspend (ProfileBackupBackend) -> Unit) {
+        if (profiles.value.busy || target.packageName != packageName.value) return
         profiles.update { it.copy(busy = true, result = "") }
         viewModelScope.launch {
             NeoApp.wakelock(true)
             var message = "Restore interrupted; target data may be partial."
             try {
-                withContext(Dispatchers.IO) { ProfileBackupBackend(NeoApp.context).restore(snapshot.target, snapshot) }
+                withContext(Dispatchers.IO) { action(ProfileBackupBackend(NeoApp.context)) }
                 message = NeoApp.context.getString(R.string.restoreSuccess)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = "Restore stopped: ${e.message}" }
             finally {
                 NeoApp.wakelock(false)
                 profiles.update { it.copy(busy = false,
-                    result = if (packageName.value == snapshot.target.packageName) message else "") }
+                    result = if (packageName.value == target.packageName) message else "") }
                 refreshProfiles()
             }
         }

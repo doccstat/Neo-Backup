@@ -1005,9 +1005,14 @@ selector or separate app list. The original owner controls and bulk/scheduled
 jobs are unchanged.
 
 These experimental data snapshots appear in the same app's backup history,
-labelled by user, date and saved types. Restore uses only the saved types and
-requires the same user/installation. Existing all-data profile snapshots remain
-readable. The backend still checks identity, ownership, paths and archive safety;
+labelled by source user, date and saved types. Restore lets you choose another
+profile and the types to replace; source profile is provenance, not a permanent
+destination restriction. The same compatible app must already be installed and
+unlocked there. Existing owner/legacy backups also support other-profile data
+restore, with a warning that their metadata lacks signing certificates/hashes.
+Profile choices use one targeted probe, independently of history loading.
+Existing snapshots remain readable after source removal or reinstallation.
+The backend still checks the confirmed destination's identity, ownership, paths and archive safety;
 it does not feed foreign users into the legacy package-name-only catalog.
 Legacy cleanup/retention skips the separate user-ID-plus-serial namespace.
 See [profile usage and limitations](PROFILE_BACKUPS.md).

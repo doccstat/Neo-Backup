@@ -89,9 +89,19 @@ object ProfileRules {
         require(expected.ce == actual.ce && expected.de == actual.de) { "Package data paths changed" }
     }
 
+    fun requireRestoreApp(packageName: String, versionCode: Long, target: ProfileTarget) {
+        requirePackage(packageName)
+        require(target.user.unlocked) { "Destination user is locked or stopped" }
+        require(packageName == target.packageName) { "Backup belongs to another app" }
+        require(versionCode >= 0 && target.versionCode >= versionCode) {
+            "Install the backed-up app version or newer in the destination first"
+        }
+    }
+
     fun requireRestore(source: ProfileTarget, target: ProfileTarget) {
-        // Cross-user imports are deliberately not implicit. Android also recycles user IDs.
-        requireSameInstallation(source, target)
+        // Source identity is provenance; only the confirmed live destination is installation-bound.
+        requireRestoreApp(source.packageName, source.versionCode, target)
+        require(source.signers.sorted() == target.signers.sorted()) { "App signing identity differs from backup" }
     }
 
     fun requirePath(target: ProfileTarget, kind: ProfileData, canonical: String) {

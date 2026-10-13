@@ -8,8 +8,25 @@ import com.machiav3lli.backup.manager.handler.ShellHandler
 import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.utils.ProfileUser
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+
+@Serializable
+data class ProfileCopies(
+    val users: List<ProfileUser>, val targets: List<ProfileTarget>, val messages: List<String>,
+) {
+    fun checked(packageName: String): ProfileCopies {
+        ProfileRules.requirePackage(packageName)
+        require(users.distinctBy { it.id }.size == users.size) { "Duplicate users" }
+        require(targets.distinctBy { it.key }.size == targets.size) { "Duplicate profile packages" }
+        targets.forEach { target ->
+            require(target.packageName == packageName && target.user.unlocked &&
+                users.singleOrNull { it.id == target.user.id } == target.user) { "Mismatched profile catalog" }
+        }
+        return this
+    }
+}
 
 /** Binder probe runs as root while Neo itself stays exclusively in the hosting profile. */
 class ProfileDiscovery(private val context: Context) {
@@ -27,15 +44,11 @@ class ProfileDiscovery(private val context: Context) {
         .also { users -> require(users.distinctBy { it.id }.size == users.size) }
         .sortedBy { it.id }
 
-    fun apps(user: ProfileUser): List<ProfileTarget> {
-        val current = users().singleOrNull { it.id == user.id && it.serial == user.serial }
-            ?: error("Selected user no longer exists")
-        check(current.unlocked) { "Selected user is locked or stopped" }
-        return json.decodeFromString<List<ProfileTarget>>(probe("apps ${user.id}"))
-            .onEach { require(it.user.id == user.id && it.user.serial == user.serial && it.user.unlocked) }
-            .also { require(it.distinctBy { app -> app.key }.size == it.size) { "Duplicate profile packages" } }
-            .filterNot { it.packageName.startsWith("com.machiav3lli.backup") }
-            .sortedBy { it.packageName }
+    fun copies(packageName: String): ProfileCopies {
+        ProfileRules.requirePackage(packageName)
+        if (packageName.startsWith("com.machiav3lli.backup")) return ProfileCopies(emptyList(), emptyList(), emptyList())
+        return json.decodeFromString<ProfileCopies>(probe("copies ${ProfileRules.quote(packageName)}"))
+            .checked(packageName)
     }
 
     fun current(expected: ProfileTarget): ProfileTarget {

@@ -109,26 +109,64 @@ public final class ProfileProbe {
         return result;
     }
 
+    private static List<?> users(Object um) throws Exception {
+        for (Method m : Class.forName(UM).getMethods()) {
+            if (!m.getName().equals("getUsers")) continue;
+            boolean booleans = m.getParameterTypes().length > 0;
+            for (Class<?> p : m.getParameterTypes()) booleans &= p == boolean.class;
+            if (!booleans) continue;
+            Object[] flags = new Object[m.getParameterTypes().length];
+            java.util.Arrays.fill(flags, Boolean.TRUE);
+            return (List<?>) m.invoke(um, flags);
+        }
+        throw new NoSuchMethodException("IUserManager.getUsers");
+    }
+
+    private static void stillUnlocked(Object um, JSONObject before) throws Exception {
+        JSONObject after = user(um, before.getInt("id"));
+        if (!after.getBoolean("unlocked") || after.getInt("serial") != before.getInt("serial"))
+            throw new IllegalStateException("User became locked or was recreated");
+    }
+
+    /** One process and one package lookup per unlocked user, never a full application catalog. */
+    private static JSONObject copies(Object um, String pkg) throws Exception {
+        Object pm = service("package", PM);
+        JSONArray targets = new JSONArray(), userList = new JSONArray(), messages = new JSONArray();
+        for (Object info : users(um)) {
+            int id = info.getClass().getField("id").getInt(info);
+            try {
+                JSONObject u = user(um, id);
+                userList.put(u);
+                if (!u.getBoolean("unlocked")) {
+                    messages.put("User " + id + " is locked/stopped.");
+                    continue;
+                }
+                PackageInfo pi = (PackageInfo) packageCall(pm, "getPackageInfo", id, pkg);
+                if (pi == null || !thirdParty(pi)) continue;
+                if (!samePackage(pi, pkg)) throw new IllegalStateException("Wrong package metadata");
+                JSONObject t = target(pi, u);
+                stillUnlocked(um, u);
+                targets.put(t);
+            } catch (Exception e) {
+                messages.put("User " + id + ": " + (e.getCause() == null ? e : e.getCause()));
+            }
+        }
+        return new JSONObject().put("users", userList).put("targets", targets).put("messages", messages);
+    }
+
     public static void main(String[] args) {
         try {
             if (Process.myUid() != 0) throw new SecurityException("Read-only profile probe requires root");
             Object um = service("user", UM);
             JSONArray output = new JSONArray();
             if (args.length == 1 && args[0].equals("users")) {
-                Method getUsers = null;
-                for (Method m : Class.forName(UM).getMethods()) {
-                    if (!m.getName().equals("getUsers")) continue;
-                    boolean booleans = m.getParameterTypes().length > 0;
-                    for (Class<?> p : m.getParameterTypes()) booleans &= p == boolean.class;
-                    if (booleans) { getUsers = m; break; }
-                }
-                if (getUsers == null) throw new NoSuchMethodException("IUserManager.getUsers");
-                Object[] flags = new Object[getUsers.getParameterTypes().length];
-                java.util.Arrays.fill(flags, Boolean.TRUE); // exclude partial/dying/pre-created users
-                for (Object info : (List<?>) getUsers.invoke(um, flags)) {
+                for (Object info : users(um)) {
                     int id = info.getClass().getField("id").getInt(info);
                     output.put(user(um, id));
                 }
+            } else if (args.length == 2 && args[0].equals("copies")) {
+                System.out.println("NEO_PROFILES_V1=" + copies(um, args[1]));
+                return;
             } else if ((args.length == 2 || args.length == 3) && args[0].equals("apps")) {
                 int id = Integer.parseInt(args[1]);
                 if (id < 0) throw new IllegalArgumentException("Negative user");
@@ -151,10 +189,8 @@ public final class ProfileProbe {
                     output.put(target(pi, u));
                 }
                 // Do not silently return a partly stale catalog when the user was locked mid-query.
-                JSONObject after = user(um, id);
-                if (!after.getBoolean("unlocked") || after.getInt("serial") != u.getInt("serial"))
-                    throw new IllegalStateException("User became locked or was recreated");
-            } else throw new IllegalArgumentException("Expected users | apps USER [PACKAGE]");
+                stillUnlocked(um, u);
+            } else throw new IllegalArgumentException("Expected users | copies PACKAGE | apps USER [PACKAGE]");
             System.out.println("NEO_PROFILES_V1=" + output);
         } catch (Throwable e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();

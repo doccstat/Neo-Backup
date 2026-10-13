@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 package com.machiav3lli.backup.manager.profiles
 
+import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.manager.handler.PGPHandler
 import com.machiav3lli.backup.ui.pages.pref_encryption_mode
 import com.machiav3lli.backup.utils.CIPHER_ALGORITHM
@@ -24,13 +25,28 @@ import java.io.OutputStream
 /** Uses Neo's configured encryption. An empty configured password is an error, not plaintext. */
 class ProfileArchiveCodec(val encoding: ProfileEncoding) {
     companion object {
-        fun configured(): ProfileArchiveCodec {
-            val encryption = when (pref_encryption_mode.value) {
-                ENCRYPTION.NONE.ordinal -> "none"
-                ENCRYPTION.PASSWORD.ordinal -> "password"
-                ENCRYPTION.PGP.ordinal -> "pgp"
-                else -> error("Unknown encryption mode")
+        private fun encryption(): String = when (pref_encryption_mode.value) {
+            ENCRYPTION.NONE.ordinal -> "none"
+            ENCRYPTION.PASSWORD.ordinal -> "password"
+            ENCRYPTION.PGP.ordinal -> "pgp"
+            else -> error("Unknown encryption mode")
+        }
+
+        fun legacy(backup: Backup): ProfileArchiveCodec {
+            val encryption = when (backup.cipherType) {
+                null, "" -> "none"
+                CIPHER_ALGORITHM -> "password"
+                "AES_256" -> "pgp" // BackupAppAction records the OpenPGP symmetric algorithm.
+                else -> throw IllegalArgumentException("Unsupported legacy encryption algorithm")
             }
+            return ProfileArchiveCodec(ProfileEncoding(
+                backup.compressionType?.takeUnless { it.isEmpty() || it == "no" }, encryption,
+                if (encryption == "password") requireNotNull(backup.iv) { "Missing encryption IV" } else byteArrayOf(),
+                if (encryption == "password") getCryptoSalt() else byteArrayOf()))
+        }
+
+        fun configured(): ProfileArchiveCodec {
+            val encryption = encryption()
             if (encryption != "none") check(getEncryptionPassword().isNotEmpty()) { "Set the encryption password first" }
             val compression = if (isCompressionEnabled()) getCompressionType().takeUnless { it == "no" } else null
             return ProfileArchiveCodec(ProfileEncoding(compression, encryption,

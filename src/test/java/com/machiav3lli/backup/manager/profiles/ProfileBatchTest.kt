@@ -67,7 +67,7 @@ class ProfileBatchTest {
     @Test fun restorePinsTheNewestCompatibleSnapshotPerIdentity() {
         val snapshots = apps.associate { app -> app.key to listOf(
             snapshot(app, 1), snapshot(app, 2, "2026-10-12T00:00:00Z"),
-            snapshot(app.copy(firstInstallTime = 9999), 3, "2026-10-13T00:00:00Z")) }
+            snapshot(app.copy(signers = listOf("c".repeat(64))), 3, "2026-10-13T00:00:00Z")) }
         val batch = ProfileBatch.plan(apps, keys, true, snapshots)
         assertEquals(3, batch.items.size)
         batch.items.forEach { item ->
@@ -76,8 +76,14 @@ class ProfileBatchTest {
         }
     }
 
-    @Test fun restoreNeverFallsBackToAnotherUserOrRecreatedInstallation() {
-        val changed = listOf(apps[0], target(900, 11), apps[1].copy(firstInstallTime = 5555),
+    @Test fun restoreRejectsIncompatibleAppsNotDifferentSourceProfiles() {
+        for (source in listOf(apps[0], target(900, 11), apps[1].copy(firstInstallTime = 5555))) {
+            val batch = ProfileBatch.plan(listOf(apps[1]), setOf(apps[1].key), true,
+                mapOf(apps[1].key to listOf(snapshot(source))))
+            assertEquals(apps[1], batch.items.single().target)
+            assertEquals(source, batch.items.single().snapshot!!.target)
+        }
+        val changed = listOf(apps[1].copy(packageName = "com.example.other"),
             apps[1].copy(signers = listOf("c".repeat(64))), apps[1].copy(versionCode = 8))
         for (source in changed) {
             assertThrows(IllegalArgumentException::class.java) {

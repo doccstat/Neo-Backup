@@ -93,7 +93,7 @@ class ProfileTargetTest {
             target.copy(ce = "/data/user/0/com.example.fixture"),
             target.copy(de = "/data/user_de/0/com.example.fixture"),
         )) {
-            assertThrows(IllegalArgumentException::class.java) { ProfileRules.requireRestore(target, changed) }
+            assertThrows(IllegalArgumentException::class.java) { ProfileRules.requireSameInstallation(target, changed) }
         }
     }
 
@@ -119,17 +119,38 @@ class ProfileTargetTest {
     }
 
     @Test
-    fun restoreRequiresSameUserAndInstallationIdentity() {
-        val same = target.copy()
-        ProfileRules.requireRestore(target, same)
-        assertTrue(same.user.unlocked)
+    fun restoresBetweenEveryProfileAndAfterReinstallation() {
+        val copies = listOf(0, 900, 901).map { id -> target.copy(
+            user = ProfileUser(id, id + 20, "Destination", true), uid = id * 100000 + 10444,
+            firstInstallTime = 9999, apks = listOf("/data/app/new/base.apk"), versionCode = 8,
+            ce = "/data/user/$id/com.example.fixture", de = "/data/user_de/$id/com.example.fixture") }
+        for (source in copies) for (destination in copies) {
+            ProfileRules.requireRestore(source.copy(user = source.user.copy(unlocked = false)), destination)
+        }
+        copies.forEach { destination -> ProfileRules.requireRestore(target, destination) }
         assertFalse(ProfileRules.isDigest("not-a-digest"))
-        assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireRestore(target, target.copy(uid = 90110334))
+    }
+
+    @Test
+    fun portableRestoreRejectsWrongAppSignerOlderVersionAndLockedDestination() {
+        for (destination in listOf(
+            target.copy(packageName = "com.example.other"), target.copy(signers = listOf("b".repeat(64))),
+            target.copy(versionCode = 6), target.copy(user = user.copy(unlocked = false)),
+        )) assertThrows(IllegalArgumentException::class.java) { ProfileRules.requireRestore(target, destination) }
+    }
+
+    @Test
+    fun legacyRestoreChecksPackageVersionAndUnlockWithoutInventingSigningMetadata() {
+        ProfileRules.requireRestoreApp(target.packageName, 6, target)
+        ProfileRules.requireRestoreApp(target.packageName, 7, target)
+        for (version in listOf(-1L, 8L)) assertThrows(IllegalArgumentException::class.java) {
+            ProfileRules.requireRestoreApp(target.packageName, version, target)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireRestore(target, target.copy(user = ProfileUser(901, 11, "Other", true), uid = 90110334,
-                ce = "/data/user/901/com.example.fixture", de = "/data/user_de/901/com.example.fixture"))
+            ProfileRules.requireRestoreApp("com.example.other", 7, target)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProfileRules.requireRestoreApp(target.packageName, 7, target.copy(user = user.copy(unlocked = false)))
         }
     }
 }

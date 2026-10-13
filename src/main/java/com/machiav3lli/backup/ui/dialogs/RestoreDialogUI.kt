@@ -1,89 +1,132 @@
-/*
- * Neo Backup: open-source apps backup and restore app.
- * Copyright (C) 2020  Antonios Hazim
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* Copyright (C) 2020 Antonios Hazim. SPDX-License-Identifier: AGPL-3.0-or-later */
 package com.machiav3lli.backup.ui.dialogs
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.machiav3lli.backup.MODE_APK
-import com.machiav3lli.backup.MODE_DATA
-import com.machiav3lli.backup.MODE_DATA_DE
-import com.machiav3lli.backup.MODE_DATA_EXT
-import com.machiav3lli.backup.MODE_DATA_MEDIA
-import com.machiav3lli.backup.MODE_DATA_OBB
-import com.machiav3lli.backup.MODE_UNSET
 import com.machiav3lli.backup.R
-import com.machiav3lli.backup.batchModesSequence
 import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.entity.Package
-import kotlinx.collections.immutable.toPersistentList
-import kotlinx.collections.immutable.toPersistentMap
+import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
+import com.machiav3lli.backup.manager.profiles.ProfileSnapshot
+import com.machiav3lli.backup.manager.profiles.profileData
+import com.machiav3lli.backup.ui.compose.component.DialogNegativeButton
+import com.machiav3lli.backup.ui.compose.component.DialogPositiveButton
+import com.machiav3lli.backup.ui.compose.component.MultiSelectionListItem
+import com.machiav3lli.backup.ui.compose.component.SelectableRow
+import com.machiav3lli.backup.utils.ProfileRules
+import com.machiav3lli.backup.utils.ProfileTarget
+import com.machiav3lli.backup.utils.modesToString
 
 @Composable
 fun RestoreDialogUI(
     appPackage: Package,
-    backup: Backup,
+    backup: Backup? = null,
+    snapshot: ProfileSnapshot? = null,
+    targets: List<ProfileTarget> = emptyList(),
+    profileMessage: String = "",
     openDialogCustom: MutableState<Boolean>,
-    onAction: (mode: Int) -> Unit,
+    onAction: (mode: Int, target: ProfileTarget?) -> Unit,
 ) {
+    require((backup != null) xor (snapshot != null))
     val context = LocalContext.current
+    val allowCurrent = backup != null && (appPackage.isInstalled || appPackage.isSpecial || backup.hasApk)
+    val kinds = snapshot?.archives?.map { it.kind }?.toSet() ?: backup!!.profileData()
+    val available = kinds.fold(0) { mask, kind -> mask or kind.mode } or
+        (if (backup?.hasApk == true) MODE_APK else 0)
+    var mode by remember { mutableStateOf(available) }
+    var destination by remember { mutableStateOf<ProfileTarget?>(null) }
+    var confirmed by remember { mutableStateOf<Pair<Int, ProfileTarget?>?>(null) }
+    val candidates = targets.filter { target ->
+        kinds.isNotEmpty() && (snapshot != null || target.user.id != currentProfile) && runCatching {
+            if (snapshot != null) ProfileRules.requireRestore(snapshot.target, target)
+            else ProfileRules.requireRestoreApp(backup!!.packageName, backup.versionCode.toLong(), target)
+        }.isSuccess
+    }
+    val source = if (snapshot != null) "User ${snapshot.target.user.id}, serial ${snapshot.target.user.serial}\n${snapshot.created} (${snapshot.id})"
+        else "User ${backup!!.profileId}\n${backup.backupDate}"
+    val choice = confirmed
+    if (choice != null) {
+        val (selectedMode, target) = choice
+        ActionsDialogUI(
+            titleText = stringResource(R.string.profile_confirm_restore),
+            messageText = "${appPackage.packageLabel}\n${stringResource(R.string.profile_source)}: $source\n\n" +
+                "${stringResource(R.string.profile_destination)}: " +
+                (target?.let { "${it.user.name} · user ${it.user.id}, serial ${it.user.serial}, UID ${it.uid}" }
+                    ?: "User $currentProfile") + "\n${modesToString(context, kinds.filter { selectedMode and it.mode != 0 }.map { it.mode } +
+                    if (selectedMode and MODE_APK != 0) listOf(MODE_APK) else emptyList())}\n\n" +
+                stringResource(R.string.profile_restore_warning) +
+                (if (backup != null && target != null) "\n\n${stringResource(R.string.profile_legacy_warning)}" else "") +
+                (if (selectedMode and MODE_APK != 0) "\n\n${stringResource(R.string.profile_apk_warning)}" else ""),
+            onDismiss = { openDialogCustom.value = false },
+            primaryText = stringResource(R.string.restore),
+            primaryAction = { onAction(selectedMode, target) },
+        )
+        return
+    }
 
-    val modePairs = mutableMapOf<Int, String>()
-    val possibleModes = batchModesSequence.toMutableList()
-
-    if (backup.hasApk) {
-        modePairs[MODE_APK] = stringResource(id = R.string.radio_apk)
-    } else {
-        possibleModes.remove(MODE_APK)
-    }
-    if (backup.hasAppData) {
-        modePairs[MODE_DATA] = stringResource(id = R.string.radio_data)
-    } else {
-        possibleModes.remove(MODE_DATA)
-    }
-    if (backup.hasDevicesProtectedData) {
-        modePairs[MODE_DATA_DE] = stringResource(id = R.string.radio_deviceprotecteddata)
-    } else {
-        possibleModes.remove(MODE_DATA_DE)
-    }
-    if (backup.hasExternalData) {
-        modePairs[MODE_DATA_EXT] = stringResource(id = R.string.radio_externaldata)
-    } else {
-        possibleModes.remove(MODE_DATA_EXT)
-    }
-    if (backup.hasObbData) {
-        modePairs[MODE_DATA_OBB] = stringResource(id = R.string.radio_obbdata)
-    } else {
-        possibleModes.remove(MODE_DATA_OBB)
-    }
-    if (backup.hasMediaData) {
-        modePairs[MODE_DATA_MEDIA] = stringResource(id = R.string.radio_mediadata)
-    } else {
-        possibleModes.remove(MODE_DATA_MEDIA)
-    }
-
-    MultiSelectionDialogUI(
-        titleText = appPackage.packageLabel,
-        entryMap = modePairs.toPersistentMap(),
-        selectedItems = possibleModes.toPersistentList(),
-        openDialogCustom = openDialogCustom,
+    Card(
+        modifier = Modifier.padding(8.dp), shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        onAction(it.fold(MODE_UNSET) { acc, s -> acc xor s }) // TODO Add backup & action type?
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(appPackage.packageLabel, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState())) {
+                Text("${stringResource(R.string.profile_source)}: $source", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.profile_destination), style = MaterialTheme.typography.titleMedium)
+                if (allowCurrent) SelectableRow(
+                    title = "${stringResource(R.string.profile_current)} (user $currentProfile)",
+                    selectedState = destination == null,
+                ) { destination = null }
+                candidates.forEach { target ->
+                    SelectableRow(
+                        title = "${target.user.name} · user ${target.user.id}",
+                        selectedState = destination == target,
+                    ) {
+                        destination = target
+                        mode = mode and MODE_APK.inv()
+                    }
+                }
+                if (profileMessage.isNotBlank()) Text(profileMessage, style = MaterialTheme.typography.bodySmall)
+                if (snapshot != null && candidates.isEmpty()) Text(stringResource(R.string.profile_no_destination))
+                if (backup?.hasApk == true && destination == null) MultiSelectionListItem(
+                    text = stringResource(R.string.radio_apk), isChecked = mode and MODE_APK != 0,
+                ) { checked -> mode = if (checked) mode or MODE_APK else mode and MODE_APK.inv() }
+                kinds.forEach { kind ->
+                    MultiSelectionListItem(text = modesToString(context, listOf(kind.mode)), isChecked = mode and kind.mode != 0) {
+                        checked -> mode = if (checked) mode or kind.mode else mode and kind.mode.inv()
+                    }
+                }
+                Text(stringResource(R.string.profile_data_destination_notice), style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                DialogNegativeButton(text = stringResource(R.string.dialogCancel)) { openDialogCustom.value = false }
+                DialogPositiveButton(
+                    text = stringResource(R.string.restore),
+                    enabled = mode != 0 && (if (snapshot != null) destination != null && destination in candidates
+                        else (destination == null && (appPackage.isInstalled || appPackage.isSpecial || mode and MODE_APK != 0)) ||
+                            destination in candidates),
+                ) { confirmed = mode to destination }
+            }
+        }
     }
 }

@@ -65,13 +65,46 @@ class ProfileWiringTest(unittest.TestCase):
         self.assertIn("it.snapshot.id == selected.id", source)
         page = (JAVA / "ui/pages/AppPage.kt").read_text()
         self.assertIn("items(profiles.snapshots", page)
-        self.assertIn("if (obj is ProfileSnapshot) ActionsDialogUI", page)
-        self.assertIn("viewModel.restoreProfile(obj)", page)
+        self.assertIn("snapshot = obj as? ProfileSnapshot", page)
+        self.assertIn("viewModel.restoreProfile(requireNotNull(target), obj, ProfileData.fromMode(mode))", page)
         self.assertIn("There is no automatic rollback", (ROOT / "src/main/res/values/strings.xml").read_text())
         vm = (JAVA / "viewmodels/AppVM.kt").read_text()
-        self.assertIn("restore(snapshot.target, snapshot)", vm)
+        self.assertIn("it.restore(target, snapshot, kinds)", vm)
         for forbidden in ("AppActionWork", "Package(context", "Package(NeoApp"):
             self.assertNotIn(forbidden, task + vm)
+
+    def test_discovery_is_one_targeted_probe_and_history_is_independent(self):
+        discovery = (JAVA / "manager/profiles/ProfileDiscovery.kt").read_text()
+        self.assertIn('probe("copies ${ProfileRules.quote(packageName)}")', discovery)
+        vm = (JAVA / "viewmodels/AppVM.kt").read_text()
+        self.assertIn(".copies(pn)", vm)
+        self.assertIn(".snapshots(pn)", vm)
+        self.assertNotIn("discovery.users()", vm)
+        self.assertNotIn("compatibleSnapshots", vm)
+        probe = (JAVA / "manager/profiles/ProfileProbe.java").read_text()
+        copies = probe[probe.index("private static JSONObject copies"):probe.index("public static void main")]
+        self.assertIn('packageCall(pm, "getPackageInfo", id, pkg)', copies)
+        self.assertNotIn("getInstalledPackages", copies)
+        self.assertIn("stillUnlocked(um, u)", copies)
+
+    def test_portable_restore_pins_source_but_mutates_only_confirmed_destination(self):
+        source = (JAVA / "manager/profiles/ProfileBackupBackend.kt").read_text()
+        self.assertIn("snapshots(selected.target)", source)
+        self.assertIn("ProfileRules.requireRestore(entry.snapshot.target, live)", source)
+        self.assertIn("source.toSerialized() == selected.toSerialized()", source)
+        self.assertIn("ProfileArchiveCodec.legacy(source)", source)
+        restore = source[source.index("private suspend fun restoreData("):]
+        self.assertLess(restore.index("prepare(live, staging)"), restore.index("root(ProfileRules.stopCommand(live))"))
+        self.assertLess(restore.index("ensureActive()"), restore.index("root(ProfileRules.stopCommand(live))"))
+        self.assertIn("discovery.current(target)", restore)
+        self.assertIn("${dir.uid}:${dir.gid}", restore)
+        self.assertNotIn("selected.target", restore)
+        dialog = (JAVA / "ui/dialogs/RestoreDialogUI.kt").read_text()
+        self.assertIn("confirmed = mode to destination", dialog)
+        self.assertIn("mode = mode and MODE_APK.inv()", dialog)
+        self.assertIn("profile_legacy_warning", dialog)
+        page = (JAVA / "ui/pages/AppPage.kt").read_text()
+        self.assertIn("viewModel.restoreLegacy(target, obj as Backup, ProfileData.fromMode(mode))", page)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,15 @@
     <string name="profile_backup_option">%1$s · %2$s (user %3$d)</string>
     <string name="profile_backup_title">%1$s · user %2$d</string>
     <string name="profile_backup_notice">Other-profile options are off by default. Selected copies are stopped and saved separately; APK is shared. Keep Neo open. Experimental: test with disposable data first.</string>
-    <string name="profile_confirm_restore">Replace this profile’s data?</string>
-    <string name="profile_restore_warning">Replace only the saved data types in the SAME user and installation. There is no automatic rollback on failure or interruption; data may be partially restored. The app remains stopped. APKs and permissions are unchanged.</string>
+    <string name="profile_confirm_restore">Confirm restore destination</string>
+    <string name="profile_restore_warning">Replace only the checked data types in the chosen destination. There is no automatic rollback on failure or interruption; data may be partially restored. Keep Neo open and the target app stopped. Device/Keystore-bound data may not work after moving profiles or reinstalling.</string>
+    <string name="profile_source">Backup source</string>
+    <string name="profile_destination">Restore to</string>
+    <string name="profile_current">Current profile</string>
+    <string name="profile_no_destination">No compatible destination. Install the same app with the same signing identity and an equal or newer version, then unlock its profile and refresh.</string>
+    <string name="profile_data_destination_notice">Other destinations restore data only; install and open the app there first. APK versions are shared across profiles.</string>
+    <string name="profile_legacy_warning">Legacy backups contain no signing certificate or archive checksum. Only restore a backup you trust to belong to this app. Unsupported archives fail before replacing data.</string>
+    <string name="profile_apk_warning">APK restore uses the current profile. Replacing shared APK code can affect every profile.</string>
     <string name="profile_replace_data">Replace data</string>
     <string name="backupConfirmation">Backup?</string>
     <string name="restoreConfirmation">Restore?</string>
