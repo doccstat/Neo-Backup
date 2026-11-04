@@ -42,10 +42,22 @@ and PIDs that disappeared or now belong to another profile. To demonstrate
 regressions against an earlier script, set `PAUSE_SCRIPT` to its path.
 
 The Android tests in `src/androidTest/kotlin/tests/AndroidProfileTest.kt` are
-read-only profile/metadata checks. Compile them with
-`./gradlew compileDebugAndroidTestKotlin`; run only that class on an explicitly
-selected test device/profile. The other upstream instrumentation tests are
-not covered by this read-only guarantee.
+read-only profile/metadata checks. `PackageRefreshTest` checks that refreshes
+called from Main read metadata on IO without querying storage sizes, retain the
+newest uninstalled-app metadata, skip unknown/special app rows, and share one
+catalog flow across screens. It uses a recording DAO, not the real database.
+Compile both with `./gradlew compileDebugAndroidTestKotlin`; run only these
+classes on an explicitly selected test device/profile. The other upstream
+instrumentation tests are not covered by this read-only guarantee.
+
+Host-only guards for that performance wiring run with:
+
+```sh
+python3 tests/test_package_refresh_rules.py -v
+```
+
+These source checks are not device timings or a substitute for running the
+Android tests and checking UI responsiveness with a large installed-app list.
 
 The profile backend is intentionally separate from the legacy package-name-only
 Room catalog. It discovers users and package metadata through a root-only,

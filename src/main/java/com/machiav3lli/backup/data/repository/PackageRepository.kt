@@ -1,7 +1,10 @@
 package com.machiav3lli.backup.data.repository
 
 import android.app.Application
+import android.content.pm.PackageManager
+import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.R
+import com.machiav3lli.backup.STATEFLOW_SUBSCRIBE_BUFFER
 import com.machiav3lli.backup.data.dbs.dao.AppInfoDao
 import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.dbs.entity.Backup
@@ -13,9 +16,12 @@ import com.machiav3lli.backup.utils.toPackageList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 @OptIn(FlowPreview::class)
@@ -44,22 +50,32 @@ class PackageRepository(
     fun getBackups(packageName: String): Set<Backup> =
         backupsCache.getBackups(packageName)
 
-    fun getPackagesFlow(): Flow<List<Package>> = combine(
-        dao.getAllFlow(),
-        backupsCache.observeBackupsList(),
-    ) { appInfos, bkps -> appInfos.toPackageList(appContext) }
-        .flowOn(cc)
+    // Home, batch and app screens must not each scan every app's storage sizes.
+    private val packagesFlow by lazy {
+        combine(
+            dao.getAllFlow(),
+            backupsCache.observeBackupsList(),
+        ) { appInfos, _ -> appInfos.toPackageList(appContext) }
+            .flowOn(cc)
+            .shareIn(
+                NeoApp.NB.applicationScope,
+                SharingStarted.WhileSubscribed(STATEFLOW_SUBSCRIBE_BUFFER, replayExpirationMillis = 0),
+                replay = 1,
+            )
+    }
 
-    suspend fun updatePackage(packageName: String) {
+    fun getPackagesFlow(): Flow<List<Package>> = packagesFlow
+
+    suspend fun updatePackage(packageName: String): Unit = withContext(cc) {
         Package.invalidateCacheForPackage(packageName)
+        // Only metadata is persisted here; constructing Package also queries storage sizes.
         val new = try {
-            Package(appContext, packageName)
-        } catch (e: AssertionError) {
-            null
+            AppInfo(appContext, appContext.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS))
+        } catch (e: PackageManager.NameNotFoundException) {
+            getBackups(packageName).maxByOrNull { it.backupDate }?.toAppInfo()
         }
         if (new != null && !new.isSpecial) {
-            new.refreshFromPackageManager(appContext)
-            dao.update(new.packageInfo as AppInfo)
+            dao.update(new)
         }
     }
 
