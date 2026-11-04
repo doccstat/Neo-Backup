@@ -23,6 +23,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.koin)
     alias(libs.plugins.stability.analyzer)
     alias(libs.plugins.gradle.toolchains) apply false
     //alias(libs.plugins.kotlin.scripting)
@@ -44,7 +45,8 @@ kotlin {
 
 android {
     namespace = "com.machiav3lli.backup"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.machiav3lli.backup"
@@ -149,10 +151,10 @@ dependencies {
     api(platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.koin.android)
+    implementation(libs.koin.workmanager)
     implementation(libs.koin.compose)
     implementation(libs.koin.startup)
     implementation(libs.koin.annotations)
-    ksp(libs.koin.compiler)
 
     // Libs
     implementation(libs.activity.compose)
@@ -200,6 +202,7 @@ dependencies {
     implementation(libs.compose.navigation3)
     implementation(libs.compose.navigation3.ui)
     implementation(libs.coil.compose)
+    implementation(libs.material.kolor)
     implementation(libs.accompanist.permissions)
 
     // Testing
@@ -274,10 +277,7 @@ tasks.withType<Test> {
 
 // Exclude (non-gradle) kts scripts from compilation
 tasks.withType<KotlinCompile>().configureEach {
-    setSource(sources.filterNot {
-        //it.name.endsWith(".generator.kts")
-        it.extension == "kts"
-    })
+    exclude("**/*.kts")
     compilerOptions {
         if (project.findProperty("enableComposeCompilerReports") == "true") {
             val metricsDir =

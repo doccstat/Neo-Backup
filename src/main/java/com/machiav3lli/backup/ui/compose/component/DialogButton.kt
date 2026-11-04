@@ -10,30 +10,33 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.machiav3lli.backup.R
 
 @Composable
 fun DialogPositiveButton(
     modifier: Modifier = Modifier,
-    text: String,
+    text: String = stringResource(R.string.dialogOK),
     enabled: Boolean = true,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
 ) {
     TextButton(
-        shape = MaterialTheme.shapes.large,
+        shapes = ButtonDefaults.shapes(MaterialTheme.shapes.large),
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
     ) {
         Text(
             text = text,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(top = 5.dp, bottom = 5.dp)
+            modifier = Modifier.padding(top = 5.dp, bottom = 5.dp),
         )
     }
 }
@@ -41,29 +44,30 @@ fun DialogPositiveButton(
 @Composable
 fun DialogPositiveButton(
     modifier: Modifier = Modifier,
-    text: String,
+    text: String = stringResource(R.string.dialogOK),
     icon: ImageVector?,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
 ) {
     ElevatedButton(
-        shape = MaterialTheme.shapes.large,
+        shapes = ButtonDefaults.shapes(MaterialTheme.shapes.large),
         onClick = onClick,
         modifier = modifier,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
-                contentDescription = text
+                contentDescription = text,
             )
         }
         Text(
             text = text,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(top = 5.dp, bottom = 5.dp)
+            modifier = Modifier.padding(top = 5.dp, bottom = 5.dp),
         )
     }
 }
@@ -71,18 +75,18 @@ fun DialogPositiveButton(
 @Composable
 fun DialogNegativeButton(
     modifier: Modifier = Modifier,
-    text: String,
-    onClick: () -> Unit = {}
+    text: String = stringResource(R.string.dialogCancel),
+    onClick: () -> Unit = {},
 ) {
     TextButton(
-        shape = MaterialTheme.shapes.large,
+        shapes = ButtonDefaults.shapes(MaterialTheme.shapes.large),
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier,
     ) {
         Text(
             text = text,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(vertical = 5.dp, horizontal = 8.dp)
+            modifier = Modifier.padding(vertical = 5.dp, horizontal = 8.dp),
         )
     }
 }

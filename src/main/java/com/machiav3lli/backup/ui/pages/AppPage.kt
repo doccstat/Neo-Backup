@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,13 +59,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import coil.imageLoader
 import com.machiav3lli.backup.DialogMode
 import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.R
@@ -129,8 +128,8 @@ fun AppPage(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val res = LocalResources.current
     val mActivity = LocalActivity.current as NeoActivity
-    val imageLoader = LocalContext.current.imageLoader
     val openDialog = remember { mutableStateOf(false) }
     val dialogProps: MutableState<Pair<DialogMode, Any>> = remember {
         mutableStateOf(Pair(DialogMode.NONE, Schedule()))
@@ -151,10 +150,6 @@ fun AppPage(
     }
 
     state.pkg?.let { pkg ->
-        val iconVals by derivedStateOf {
-            Triple(pkg.iconData, pkg.isSpecial, pkg.isSystem)
-        }
-
         traceCompose {
             "AppPage ${pkg.packageName} ${
                 TraceUtils.formatBackups(
@@ -187,10 +182,9 @@ fun AppPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PackageIcon(
-                            imageData = iconVals.first,
-                            isSpecial = iconVals.second,
-                            isSystem = iconVals.third,
-                            imageLoader = imageLoader,
+                            imageData = pkg.iconData,
+                            isSpecial = pkg.isSpecial,
+                            isSystem = pkg.isSystem,
                         )
 
                         Column(
@@ -290,8 +284,8 @@ fun AppPage(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ) {
-                            val intent =
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             intent.data =
                                 Uri.fromParts(
                                     "package",
@@ -428,23 +422,25 @@ fun AppPage(
                                 colors = ListItemDefaults.colors(
                                     containerColor = Color.Transparent,
                                 ),
-                                trailingContent = {
-                                    RoundButton(
-                                        icon = Phosphor.NotePencil,
-                                        description = stringResource(R.string.edit_note),
-                                    ) {
-                                        dialogProps.value = Pair(DialogMode.NOTE, state.appExtras.note)
-                                        openDialog.value = true
-                                    }
-                                },
+                                shapes = ListItemDefaults.shapes(),
                                 overlineContent = {
                                     Text(
                                         text = stringResource(id = R.string.title_note),
                                         maxLines = 1,
                                     )
                                 },
-                                headlineContent = {
+                                content = {
                                     Text(state.appExtras.note)
+                                },
+                                trailingContent = {
+                                    RoundButton(
+                                        icon = Phosphor.NotePencil,
+                                        description = stringResource(R.string.edit_note),
+                                    ) {
+                                        dialogProps.value =
+                                            Pair(DialogMode.NOTE, state.appExtras.note)
+                                        openDialog.value = true
+                                    }
                                 }
                             )
                         }
@@ -539,7 +535,7 @@ fun AppPage(
                                 ) {
                                     snackbarHostState.show(
                                         coroutineScope = coroutineScope,
-                                        message = context.getString(R.string.notInstalledModeDataWarning)
+                                        message = res.getString(R.string.notInstalledModeDataWarning)
                                     )
                                 } else {
                                     dialogProps.value = Pair(DialogMode.RESTORE, item)
@@ -638,9 +634,7 @@ fun AppPage(
                                     snackbarHostState.show(
                                         coroutineScope = coroutineScope,
                                         message = "${pkg.packageLabel}: ${
-                                            context.getString(
-                                                R.string.deleteBackup
-                                            )
+                                            res.getString(R.string.deleteBackup)
                                         }"
                                     )
                                     if (!pkg.hasBackups) {
@@ -663,9 +657,7 @@ fun AppPage(
                                     snackbarHostState.show(
                                         coroutineScope = coroutineScope,
                                         message = "${pkg.packageLabel}: ${
-                                            context.getString(
-                                                R.string.delete_all_backups
-                                            )
+                                            res.getString(R.string.delete_all_backups)
                                         }"
                                     )
                                 }
@@ -752,9 +744,7 @@ fun AppPage(
                                     snackbarHostState.show(
                                         coroutineScope = coroutineScope,
                                         message = "${pkg.packageLabel}: ${
-                                            context.getString(
-                                                R.string.uninstallProgress
-                                            )
+                                            res.getString(R.string.uninstallProgress)
                                         }"
                                     )
                                 }
@@ -806,7 +796,7 @@ fun AppPage(
                                 titleText = stringResource(id = R.string.add_tag),
                                 initValue = dialogProps.value.second as String,
                                 openDialogCustom = openDialog,
-                                suggestions = state.allTags - state.appExtras.customTags,
+                                suggestions = state.suggestionTags,
                             ) {
                                 viewModel.setExtras(
                                     packageName,

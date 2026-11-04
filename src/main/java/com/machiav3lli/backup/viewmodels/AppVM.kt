@@ -42,6 +42,8 @@ import com.machiav3lli.backup.ui.activities.NeoActivity
 import com.machiav3lli.backup.utils.SystemUtils
 import com.machiav3lli.backup.utils.TraceUtils.trace
 import com.machiav3lli.backup.utils.extensions.NeoViewModel
+import kotlinx.collections.immutable.minus
+import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,7 +71,7 @@ class AppVM(
     }
 
     private val allTags = appExtrasRepository.getTagsMapFlow()
-        .mapLatest { it.map(ExtrasTags::customTags).flatten().toSet() }
+        .mapLatest { it.map(ExtrasTags::customTags).flatten().toPersistentSet() }
         .trace { "*** allTags <<- ${it.size}" }
 
     val appState = combine(
@@ -84,6 +86,7 @@ class AppVM(
             backups = bkups,
             appExtras = extras,
             allTags = tags,
+            suggestionTags = tags.minus(extras.customTags),
         )
     }
         .stateIn(

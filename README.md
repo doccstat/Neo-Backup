@@ -68,6 +68,11 @@ Till the version 0.9.3 there's been no structural change in how the app handles 
 
 ## Fork development
 
+This fork integrates upstream `main` at `5feaecba26e18e63104388b599b317369eda9011`,
+retaining the profile-aware dialogs and shared, off-main-thread package refresh.
+This is a development snapshot, not a new upstream release; the upstream version
+remains 8.3.18 (8331). CI builds an **unsigned** APK, not an installable signed release.
+
 - [Per-profile backup options and portable data restore in the app dialogs](PROFILE_BACKUPS.md)
 - [Regression tests](tests/README.md)
 - [Separate, pinned-certificate release signing](SIGNING.md)
@@ -87,7 +92,7 @@ Our **[Code of Conduct](COC.md)** applies to the communication in the community 
 
 Contribute your translations to Neo Backup on [Hosted Weblate](https://hosted.weblate.org/engage/neo-backup/). <br> Adding new languages is always accepted and supported.
 
-[![Translation stats](https://hosted.weblate.org/widgets/neo-backup/-/multi-auto.svg)](https://hosted.weblate.org/engage/neo-backup/?utm_source=widget)
+[![Translation stats](https://hosted.weblate.org/widget/neo-backup/matrix-auto.svg)](https://hosted.weblate.org/engage/neo-backup/)
 
 Before being hosted at Weblate, translations were done manually by those great people:
 

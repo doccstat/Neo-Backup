@@ -1,6 +1,7 @@
 # Profile/process-control regressions
 
-Run pure JVM tests with Java 21 and the configured Android SDK:
+Run pure JVM tests with Java 21, Android SDK platform 37.1 and the pinned
+Gradle wrapper (9.8.2):
 
 ```sh
 ./gradlew testDebugUnitTest
@@ -80,7 +81,8 @@ python3 tests/test_profile_rules.py -v
 The Python checks inspect integration wiring (vault exclusion, shared locks,
 release keep rule, the existing Backup dialog, removal of the global selector,
 selected-type dispatch, independent history loading, portable restore staging,
-source/destination separation and owner-only legacy workers); these eight checks
+source/destination separation, disabled invalid restore actions and owner-only
+legacy workers); these eight checks
 are not a duplicate
 implementation of the Kotlin policy and do not execute Android code.
 

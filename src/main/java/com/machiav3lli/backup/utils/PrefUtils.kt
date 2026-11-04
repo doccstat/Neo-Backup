@@ -32,14 +32,12 @@ import com.machiav3lli.backup.PREFS_LANGUAGES_SYSTEM
 import com.machiav3lli.backup.PREFS_SHARED_PRIVATE
 import com.machiav3lli.backup.R
 import com.machiav3lli.backup.config.BuildConfig
+import com.machiav3lli.backup.data.entity.NeoTheme
 import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.manager.handler.LogsHandler.Companion.logException
 import com.machiav3lli.backup.manager.tasks.RefreshBackupsWorker
 import com.machiav3lli.backup.ui.pages.persist_salt
 import com.machiav3lli.backup.ui.pages.pref_allowDowngrade
-import com.machiav3lli.backup.ui.pages.pref_appAccentColor
-import com.machiav3lli.backup.ui.pages.pref_appSecondaryColor
-import com.machiav3lli.backup.ui.pages.pref_appTheme
 import com.machiav3lli.backup.ui.pages.pref_backupDeviceProtectedData
 import com.machiav3lli.backup.ui.pages.pref_backupExternalData
 import com.machiav3lli.backup.ui.pages.pref_backupMediaData
@@ -53,6 +51,7 @@ import com.machiav3lli.backup.ui.pages.pref_enableSpecialBackups
 import com.machiav3lli.backup.ui.pages.pref_encryption_mode
 import com.machiav3lli.backup.ui.pages.pref_giveAllPermissions
 import com.machiav3lli.backup.ui.pages.pref_languages
+import com.machiav3lli.backup.ui.pages.pref_neoTheme
 import com.machiav3lli.backup.ui.pages.pref_password
 import com.machiav3lli.backup.ui.pages.pref_pathBackupFolder
 import com.machiav3lli.backup.ui.pages.pref_pgpPasscode
@@ -214,22 +213,10 @@ val isAllowDowngrade: Boolean
 
 class StorageLocationNotConfiguredException : Exception("Storage Location has not been configured")
 
-var styleTheme: Int
-    get() = pref_appTheme.value
+var styleTheme: NeoTheme
+    get() = pref_neoTheme.value
     set(value) {
-        pref_appTheme.value = value
-    }
-
-var stylePrimary: Int
-    get() = pref_appAccentColor.value
-    set(value) {
-        pref_appAccentColor.value = value
-    }
-
-var styleSecondary: Int
-    get() = pref_appSecondaryColor.value
-    set(value) {
-        pref_appSecondaryColor.value = value
+        pref_neoTheme.value = value
     }
 
 var language: String

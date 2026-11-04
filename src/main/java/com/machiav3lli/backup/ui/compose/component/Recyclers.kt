@@ -33,14 +33,11 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.ImageLoader
-import coil.imageLoader
 import com.machiav3lli.backup.R
 import com.machiav3lli.backup.data.dbs.entity.Schedule
 import com.machiav3lli.backup.data.entity.ChipItem
@@ -59,7 +56,6 @@ fun HomePackageRecycler(
     modifier: Modifier = Modifier,
     productsList: PersistentList<Package>,
     selected: (String) -> Boolean,
-    imageLoader: ImageLoader = LocalContext.current.imageLoader,
     onLongClick: (Package) -> Unit = {},
     onClick: (Package) -> Unit = {},
 ) {
@@ -71,7 +67,6 @@ fun HomePackageRecycler(
         MainPackageItem(
             it,
             selected(it.packageName),
-            imageLoader,
             onLongClick,
             onClick
         )
@@ -82,7 +77,6 @@ fun HomePackageRecycler(
 fun UpdatedPackageRecycler(
     modifier: Modifier = Modifier,
     productsList: PersistentList<Package>?,
-    imageLoader: ImageLoader = LocalContext.current.imageLoader,
     onClick: (Package) -> Unit = {},
 ) {
     HorizontalItemList(
@@ -92,7 +86,6 @@ fun UpdatedPackageRecycler(
     ) {
         UpdatedPackageItem(
             it,
-            imageLoader,
             Modifier.animateItem(),
             onClick,
         )
@@ -219,13 +212,13 @@ fun ScheduleRecycler(
 @Composable
 fun ExportedScheduleRecycler(
     modifier: Modifier = Modifier,
-    productsList: PersistentList<Pair<Schedule, StorageFile>>?,
+    schedsList: PersistentList<Pair<Schedule, StorageFile>>,
     onImport: (Schedule) -> Unit = {},
     onDelete: (StorageFile) -> Unit = {},
 ) {
     VerticalItemList(
         modifier = modifier,
-        list = productsList
+        list = schedsList
     ) {
         ExportedScheduleItem(it.first, onImport) { onDelete(it.second) }
     }
@@ -234,13 +227,13 @@ fun ExportedScheduleRecycler(
 @Composable
 fun LogRecycler(
     modifier: Modifier = Modifier,
-    productsList: PersistentList<Log>,
+    logsList: PersistentList<Log>,
     onShare: (Log) -> Unit = {},
     onDelete: (Log) -> Unit = {},
 ) {
     VerticalItemList(
         modifier = modifier,
-        list = productsList
+        list = logsList
     ) {
         LogItem(it, onShare, onDelete)
     }
@@ -248,10 +241,11 @@ fun LogRecycler(
 
 @Composable
 fun InfoChipsBlock(
+    list: PersistentList<InfoChipItem>,
     modifier: Modifier = Modifier,
-    list: List<InfoChipItem>,
+    multiLine: Boolean = pref_multilineInfoChips.value,
 ) {
-    if (pref_multilineInfoChips.value)
+    if (multiLine)
         FlowRow(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

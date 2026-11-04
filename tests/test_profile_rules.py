@@ -103,6 +103,11 @@ class ProfileWiringTest(unittest.TestCase):
         self.assertIn("confirmed = mode to destination", dialog)
         self.assertIn("mode = mode and MODE_APK.inv()", dialog)
         self.assertIn("profile_legacy_warning", dialog)
+        self.assertIn("mutableStateOf(available)", dialog)
+        self.assertIn("enabled = mode != 0", dialog)
+        buttons = (JAVA / "ui/compose/component/DialogButton.kt").read_text()
+        self.assertIn("enabled: Boolean = true", buttons)
+        self.assertIn("enabled = enabled", buttons)
         page = (JAVA / "ui/pages/AppPage.kt").read_text()
         self.assertIn("viewModel.restoreLegacy(target, obj as Backup, ProfileData.fromMode(mode))", page)
 
