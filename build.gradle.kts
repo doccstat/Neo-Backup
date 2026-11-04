@@ -206,6 +206,11 @@ dependencies {
     implementation(libs.accompanist.permissions)
 
     // Testing
+    constraints {
+        debugImplementation("com.google.errorprone:error_prone_annotations:2.30.0") {
+            because("Espresso requires 2.30.0 and AGP aligns test dependencies with the debug app")
+        }
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(libs.test.runner)
     implementation(libs.test.rules)
