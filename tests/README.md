@@ -42,12 +42,12 @@ providers, system UIDs in secondary profiles, invalid/multiple resume PIDs,
 and PIDs that disappeared or now belong to another profile. To demonstrate
 regressions against an earlier script, set `PAUSE_SCRIPT` to its path.
 
-`PackageSizesTest` uses the real catalog flow with suspended fake size reads to
-check metadata-first delivery, immutable pending/failed results, foreground
-pause/resume, cancellation after an uninterruptible call, skipped special and
-uninstalled rows, backup notifications during a blocked query, and unknown-last
-size sorting in both directions. These JVM tests need neither root nor Android
-services; they are not a device speed benchmark.
+`PackageSizesTest` uses the real catalog flow with fake size reads to check
+metadata-first delivery, immutable pending/failed results, foreground pause/resume,
+cancellation after both suspended and truly blocking calls, skipped special and
+uninstalled rows, backup notifications during a blocked query, installed/enabled
+changes before sizes arrive, and unknown-last sorting in both directions. These
+JVM tests need neither root nor Android services; they are not a device benchmark.
 
 The Android tests in `src/androidTest/kotlin/tests/AndroidProfileTest.kt` are
 read-only profile/metadata checks. `PackageRefreshTest` checks that refreshes

@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.yield
 
 /** Publish metadata before querying sizes; replace rows rather than mutating published objects. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -17,6 +18,8 @@ internal fun Flow<List<Package>>.withStorageStats(
 ): Flow<List<Package>> = transformLatest { packages ->
     val updated = packages.toMutableList()
     emit(updated.toList())
+    // transformLatest starts undispatched: let its upstream observe changes before blocking Binder.
+    yield()
     var lastEmission = System.nanoTime()
     for ((index, pkg) in packages.withIndex()) {
         if (!pkg.storageStatsPending) continue

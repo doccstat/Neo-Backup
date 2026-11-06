@@ -7,12 +7,14 @@ import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.utils.applySort
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -21,6 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDateTime
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class PackageSizesTest {
     private fun pkg(name: String, installed: Boolean = true) = Package(
@@ -120,6 +125,35 @@ class PackageSizesTest {
     }
 
     @Test(timeout = 5000)
+    fun blockingSizeReadDoesNotBlockUpstreamCancellation() = runBlocking {
+        val catalog = MutableStateFlow(listOf(pkg("old-a"), pkg("old-b")))
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val output = Channel<List<Package>>(Channel.UNLIMITED)
+        val calls = CopyOnWriteArrayList<String>()
+        val job = launch {
+            catalog.withStorageStats(flowOf(true)) {
+                calls += it.packageName
+                entered.complete(Unit)
+                check(release.await(3, TimeUnit.SECONDS))
+                it.withStorageStats(null)
+            }.flowOn(Dispatchers.IO).collect { output.send(it) }
+        }
+        try {
+            output.receive()
+            entered.await()
+            catalog.value = emptyList()
+            assertNull(withTimeoutOrNull(50) { output.receive() })
+            release.countDown()
+            assertTrue(output.receive().isEmpty())
+            assertEquals(listOf("old-a"), calls)
+        } finally {
+            release.countDown()
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test(timeout = 5000)
     fun emptyUninstalledAndSpecialRowsNeverQuerySizes() = runBlocking {
         for (rows in listOf(emptyList(), listOf(pkg("gone", false), pkg("special.sms")))) {
             val results = flowOf(rows).withStorageStats(flowOf(false)) {
@@ -161,6 +195,18 @@ class PackageSizesTest {
             assertEquals(before, original)
             assertEquals(1, calls)
         } finally { job.cancelAndJoin() }
+    }
+
+    @Test
+    fun installedAndEnabledChangesAreObservableBeforeSizesArrive() {
+        val installed = pkg("com.example.app")
+        val disabled = pkg("com.example.app").also { (it.packageInfo as AppInfo).enabled = false }
+        val uninstalled = pkg("com.example.app", installed = false)
+        assertTrue(installed.storageStatsPending)
+        assertTrue(disabled.storageStatsPending)
+        assertNotEquals(installed, disabled)
+        assertNotEquals(installed, uninstalled)
+        assertNotEquals(disabled, uninstalled)
     }
 
     @Test

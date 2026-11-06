@@ -473,6 +473,8 @@ data class Package private constructor(val packageName: String) {
         val pkg = other as Package
         return packageName == pkg.packageName
                 && this.packageInfo == pkg.packageInfo
+                && isInstalled == pkg.isInstalled
+                && isDisabled == pkg.isDisabled
                 && storageStats == pkg.storageStats
                 && storageStatsLoaded == pkg.storageStatsLoaded
                 && (catalogBackups ?: backupList) == (pkg.catalogBackups ?: pkg.backupList)
@@ -482,6 +484,8 @@ data class Package private constructor(val packageName: String) {
         var hash = 7
         hash = 31 * hash + packageName.hashCode()
         hash = 31 * hash + packageInfo.hashCode()
+        hash = 31 * hash + isInstalled.hashCode()
+        hash = 31 * hash + isDisabled.hashCode()
         hash = 31 * hash + storageStats.hashCode()
         hash = 31 * hash + storageStatsLoaded.hashCode()
         hash = 31 * hash + (catalogBackups ?: backupList).hashCode()
