@@ -301,6 +301,9 @@
     <string name="grant_contacts_message">This is essential to be able to match a contact to a SMS/MMS.</string>
     <string name="grant_usage_access_title">Grant Usage Access</string>
     <string name="grant_usage_access_message">This is essential to get the information about sizes of app\'s files</string>
+    <string name="storage_sizes_pending">Calculating…</string>
+    <string name="storage_sizes_unavailable">Unavailable</string>
+    <string name="storage_sizes_progress">Calculating app sizes…</string>
     <string name="app_size">App Size:</string>
     <string name="data_size">Data Size:</string>
     <string name="cache_size">Cache Size:</string>

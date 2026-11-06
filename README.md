@@ -73,6 +73,17 @@ retaining the profile-aware dialogs and shared, off-main-thread package refresh.
 This is a development snapshot, not a new upstream release; the upstream version
 remains 8.3.18 (8331). CI builds an **unsigned** APK, not an installable signed release.
 
+The app list loads before storage sizes. Sizes update while the app is visible;
+pending or unavailable sizes are labelled, not shown as zero. Size sorting places
+unknown sizes last in either direction and updates as results arrive. Filtered
+size totals remain pending/unavailable until every included installed app has a
+result. Backup-cache updates do not restart size calculation. Backup/restore
+behavior is unchanged.
+
+New size-status text uses the English source catalog (`src/main/res/values/strings.xml`),
+with Android's normal English fallback until translated through the existing
+Weblate workflow. Existing locales and the app's language selection are unchanged.
+
 - [Per-profile backup options and portable data restore in the app dialogs](PROFILE_BACKUPS.md)
 - [Regression tests](tests/README.md)
 - [Separate, pinned-certificate release signing](SIGNING.md)

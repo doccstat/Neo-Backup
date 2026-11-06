@@ -195,6 +195,13 @@ fun HomePage(
                                     mActivity.navigateSortFilterSheet(NavItem.Home)
                                 }
                             }
+                            if (mainState.packages.any { it.storageStatsPending }) {
+                                Text(
+                                    stringResource(R.string.storage_sizes_progress),
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                             HorizontalDivider(
                                 thickness = 2.dp,
                                 modifier = Modifier.padding(horizontal = 8.dp),

@@ -54,6 +54,8 @@ data class AppStats(
     val nUpdated: Int,
     val szApps: Long,
     val szData: Long,
+    val sizesPending: Boolean,
+    val sizesUnavailable: Boolean,
 )
 
 fun getStats(appsList: List<Package>): AppStats {   //TODO hg42 we actually want the separate parts, need to find an api
@@ -69,7 +71,11 @@ fun getStats(appsList: List<Package>): AppStats {   //TODO hg42 we actually want
         szApps += it.appBytes
         szData += it.dataBytes
     }
-    return AppStats(appsList.size, nBackups, nUpdated, szApps, szData)
+    return AppStats(
+        appsList.size, nBackups, nUpdated, szApps, szData,
+        appsList.any { it.storageStatsPending },
+        appsList.any { it.storageStatsUnavailable },
+    )
 }
 
 fun PackageManager.getInstalledPackageInfosWithPermissions() =
@@ -84,6 +90,13 @@ fun PackageManager.getInstalledPackageInfosWithPermissions() =
 
 fun List<AppExtras>.get(packageName: String) =
     find { it.packageName == packageName } ?: AppExtras(packageName)
+
+@Composable
+fun storageSizeText(bytes: Long, pending: Boolean, unavailable: Boolean): String = when {
+    pending -> stringResource(R.string.storage_sizes_pending)
+    unavailable -> stringResource(R.string.storage_sizes_unavailable)
+    else -> Formatter.formatFileSize(LocalContext.current, bytes)
+}
 
 @Composable
 fun Package.infoChips(): PersistentList<InfoChipItem> = listOfNotNull(
@@ -117,23 +130,20 @@ fun Package.infoChips(): PersistentList<InfoChipItem> = listOfNotNull(
     ),
     InfoChipItem(
         flag = CHIP_SIZE_APP,
-        text = stringResource(id = R.string.app_size) + " " + Formatter.formatFileSize(
-            LocalContext.current,
-            storageStats?.appBytes ?: 0
+        text = stringResource(id = R.string.app_size) + " " + storageSizeText(
+            appBytes, storageStatsPending, storageStatsUnavailable
         ),
     ),
     InfoChipItem(
         flag = CHIP_SIZE_DATA,
-        text = stringResource(id = R.string.data_size) + " " + Formatter.formatFileSize(
-            LocalContext.current,
-            storageStats?.dataBytes ?: 0
+        text = stringResource(id = R.string.data_size) + " " + storageSizeText(
+            dataBytes, storageStatsPending, storageStatsUnavailable
         ),
     ),
     InfoChipItem(
         flag = CHIP_SIZE_CACHE,
-        text = stringResource(id = R.string.cache_size) + " " + Formatter.formatFileSize(
-            LocalContext.current,
-            storageStats?.cacheBytes ?: 0
+        text = stringResource(id = R.string.cache_size) + " " + storageSizeText(
+            storageStats?.cacheBytes ?: 0, storageStatsPending, storageStatsUnavailable
         ),
     ),
     if (this.apkSplits.isNotEmpty()) InfoChipItem(

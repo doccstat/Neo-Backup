@@ -127,7 +127,7 @@ fun List<AppInfo>.toPackageList(
             }
                 .mapNotNull {
                     val pkg = try {
-                        Package(context, it)
+                        Package(it)
                     } catch (e: AssertionError) {
                         Timber.e("Could not create Package for ${it}: $e")
                         null

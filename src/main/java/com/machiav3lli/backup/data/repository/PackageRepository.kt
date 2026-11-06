@@ -2,6 +2,8 @@ package com.machiav3lli.backup.data.repository
 
 import android.app.Application
 import android.content.pm.PackageManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.R
 import com.machiav3lli.backup.STATEFLOW_SUBSCRIBE_BUFFER
@@ -12,6 +14,7 @@ import com.machiav3lli.backup.data.entity.BackupsCache
 import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.manager.handler.LogsHandler
 import com.machiav3lli.backup.manager.handler.ShellCommands
+import com.machiav3lli.backup.utils.getPackageStorageStats
 import com.machiav3lli.backup.utils.toPackageList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -50,12 +54,26 @@ class PackageRepository(
     fun getBackups(packageName: String): Set<Backup> =
         backupsCache.getBackups(packageName)
 
-    // Home, batch and app screens must not each scan every app's storage sizes.
+    // One foreground size scan, independent of backup-cache notifications and list availability.
     private val packagesFlow by lazy {
-        combine(
-            dao.getAllFlow(),
-            backupsCache.observeBackupsList(),
-        ) { appInfos, _ -> appInfos.toPackageList(appContext) }
+        dao.getAllFlow()
+            .map { it.toPackageList(appContext) }
+            .withStorageStats(
+                ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map {
+                    it.isAtLeast(Lifecycle.State.STARTED)
+                }
+            ) { pkg ->
+                val stats = try {
+                    appContext.getPackageStorageStats(pkg.packageName)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    LogsHandler.logException(e, "Could not refresh StorageStats. Package was not found")
+                    null
+                }
+                pkg.withStorageStats(stats)
+            }
+            .combine(backupsCache.observeBackupsMap()) { packages, backups ->
+                packages.map { it.withCatalogBackups(backups[it.packageName].orEmpty()) }
+            }
             .flowOn(cc)
             .shareIn(
                 NeoApp.NB.applicationScope,

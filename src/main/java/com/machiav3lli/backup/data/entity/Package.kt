@@ -47,6 +47,15 @@ data class Package private constructor(val packageName: String) {
     lateinit var packageInfo: com.machiav3lli.backup.data.dbs.entity.PackageInfo
     var storageStats: StorageStats? = null
         private set
+    var storageStatsLoaded: Boolean = false
+        private set
+    val storageStatsPending: Boolean
+        get() = isInstalled && !isSpecial && !storageStatsLoaded
+    val storageStatsUnavailable: Boolean
+        get() = isInstalled && !isSpecial && storageStatsLoaded && storageStats == null
+
+    // Freeze catalog equality, but keep action reads of the backup cache live.
+    private var catalogBackups: Set<Backup>? = null
 
     val backupList: Set<Backup>
         get() = NeoApp.getBackups(packageName)
@@ -54,12 +63,22 @@ data class Package private constructor(val packageName: String) {
     fun setBackupList(backups: Set<Backup>) = NeoApp.putBackups(packageName, backups)
 
     // toPackageList
-    internal constructor(
-        context: Context,
-        appInfo: AppInfo,
-    ) : this(appInfo.packageName) {
+    internal constructor(appInfo: AppInfo) : this(appInfo.packageName) {
         this.packageInfo = appInfo
-        if (appInfo.installed) refreshStorageStats(context)
+    }
+
+    internal fun withStorageStats(stats: StorageStats?): Package = copy().also {
+        it.packageInfo = packageInfo
+        it.storageStats = stats
+        it.storageStatsLoaded = true
+        it.catalogBackups = catalogBackups
+    }
+
+    internal fun withCatalogBackups(backups: Set<Backup>): Package = copy().also {
+        it.packageInfo = packageInfo
+        it.storageStats = storageStats
+        it.storageStatsLoaded = storageStatsLoaded
+        it.catalogBackups = backups.toSet()
     }
 
     // special packages
@@ -135,6 +154,8 @@ data class Package private constructor(val packageName: String) {
         } catch (e: PackageManager.NameNotFoundException) {
             LogsHandler.logException(e, "Could not refresh StorageStats. Package was not found")
             false
+        } finally {
+            storageStatsLoaded = true
         }
     }
 
@@ -453,7 +474,8 @@ data class Package private constructor(val packageName: String) {
         return packageName == pkg.packageName
                 && this.packageInfo == pkg.packageInfo
                 && storageStats == pkg.storageStats
-                && backupList == pkg.backupList
+                && storageStatsLoaded == pkg.storageStatsLoaded
+                && (catalogBackups ?: backupList) == (pkg.catalogBackups ?: pkg.backupList)
     }
 
     override fun hashCode(): Int {
@@ -461,7 +483,8 @@ data class Package private constructor(val packageName: String) {
         hash = 31 * hash + packageName.hashCode()
         hash = 31 * hash + packageInfo.hashCode()
         hash = 31 * hash + storageStats.hashCode()
-        hash = 31 * hash + backupList.hashCode()
+        hash = 31 * hash + storageStatsLoaded.hashCode()
+        hash = 31 * hash + (catalogBackups ?: backupList).hashCode()
         return hash
     }
 

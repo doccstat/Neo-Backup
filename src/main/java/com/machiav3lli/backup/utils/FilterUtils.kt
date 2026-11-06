@@ -215,7 +215,7 @@ private fun List<Package>.applySpecialFilter(
     return filter(predicate)
 }
 
-private fun List<Package>.applySort(sort: Int, sortAsc: Boolean): List<Package> =
+internal fun List<Package>.applySort(sort: Int, sortAsc: Boolean): List<Package> =
     if (!sortAsc) {
         when (sort) {
             Sort.PACKAGENAME.ordinal
@@ -266,6 +266,11 @@ private fun List<Package>.applySort(sort: Int, sortAsc: Boolean): List<Package> 
                 compareBy(Collator.getInstance()) { it.packageLabel.lowercase() }
             )
         }
+    }.let { sorted ->
+        if (sort == Sort.APP_SIZE.ordinal || sort == Sort.DATA_SIZE.ordinal || sort == Sort.APPDATA_SIZE.ordinal) {
+            // Stable partition: unknown sizes go last in either direction, never masquerading as zero.
+            sorted.sortedBy { it.storageStatsPending || it.storageStatsUnavailable }
+        } else sorted
     }
 
 fun List<Package>.applyTagsFilter(

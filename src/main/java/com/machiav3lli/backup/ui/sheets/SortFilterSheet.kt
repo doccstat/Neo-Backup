@@ -17,7 +17,6 @@
  */
 package com.machiav3lli.backup.ui.sheets
 
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -84,6 +82,7 @@ import com.machiav3lli.backup.ui.compose.icons.phosphor.SortDescending
 import com.machiav3lli.backup.updatedFilterChipItems
 import com.machiav3lli.backup.utils.applyFilter
 import com.machiav3lli.backup.utils.getStats
+import com.machiav3lli.backup.utils.storageSizeText
 import com.machiav3lli.backup.utils.specialBackupsEnabled
 import com.machiav3lli.backup.viewmodels.MainVM
 import kotlinx.collections.immutable.toPersistentSet
@@ -93,7 +92,6 @@ fun SortFilterSheet(
     viewModel: MainVM,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val nestedScrollConnection = rememberNestedScrollInteropConnection()
     val state by viewModel.state.collectAsState()
     val tagsMap by viewModel.tagsMap.collectAsState()
@@ -154,14 +152,14 @@ fun SortFilterSheet(
                             }
                             item(key = R.string.stats_app_size, span = { GridItemSpan(3) }) {
                                 DoubleVerticalText(
-                                    upperText = Formatter.formatFileSize(context, stats.szApps),
+                                    upperText = storageSizeText(stats.szApps, stats.sizesPending, stats.sizesUnavailable),
                                     bottomText = stringResource(id = R.string.stats_app_size),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                             item(key = R.string.stats_data_size, span = { GridItemSpan(3) }) {
                                 DoubleVerticalText(
-                                    upperText = Formatter.formatFileSize(context, stats.szData),
+                                    upperText = storageSizeText(stats.szData, stats.sizesPending, stats.sizesUnavailable),
                                     bottomText = stringResource(id = R.string.stats_data_size),
                                     modifier = Modifier.weight(1f)
                                 )

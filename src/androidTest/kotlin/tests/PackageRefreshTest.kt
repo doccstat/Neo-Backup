@@ -10,7 +10,10 @@ import com.machiav3lli.backup.data.dbs.dao.AppInfoDao
 import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.entity.BackupsCache
+import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.data.repository.PackageRepository
+import com.machiav3lli.backup.utils.getPackageStorageStats
+import com.machiav3lli.backup.utils.getStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -20,7 +23,7 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 import java.time.LocalDateTime
 
-/** Reads package metadata only; the DAO records updates without touching a database. */
+/** Read-only metadata/own-size checks; the DAO records updates without touching a database. */
 class PackageRefreshTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val updates = mutableListOf<AppInfo>()
@@ -87,6 +90,35 @@ class PackageRefreshTest {
     @Test
     fun screensReuseTheSameCatalogFlow() {
         assertSame(repository.getPackagesFlow(), repository.getPackagesFlow())
+    }
+
+    @Test
+    fun catalogMetadataAndSizeSnapshotsPreservePendingFailureAndRealValues() = runBlocking {
+        withContext(Dispatchers.IO) {
+            val metadata = AppInfo(app, app.packageManager.getPackageInfo(
+                context.packageName, PackageManager.GET_PERMISSIONS
+            ))
+            val pending = Package(metadata)
+            assertEquals(0, sizeQueries)
+            assertTrue(pending.storageStatsPending)
+            val stats = requireNotNull(app.getPackageStorageStats(context.packageName))
+            val ready = pending.withStorageStats(stats)
+            assertEquals(1, sizeQueries)
+            assertSame(metadata, ready.packageInfo)
+            assertEquals(stats.appBytes, ready.appBytes)
+            assertEquals(stats.dataBytes, ready.dataBytes)
+            assertEquals(stats.cacheBytes, ready.storageStats!!.cacheBytes)
+            assertFalse(ready.storageStatsPending)
+            assertFalse(ready.storageStatsUnavailable)
+            assertTrue(pending.storageStatsPending)
+            assertTrue(getStats(listOf(pending)).sizesPending)
+            assertTrue(getStats(listOf(pending.withStorageStats(null))).sizesUnavailable)
+            val totals = getStats(listOf(ready))
+            assertEquals(stats.appBytes, totals.szApps)
+            assertEquals(stats.dataBytes, totals.szData)
+            assertFalse(totals.sizesPending)
+            assertFalse(totals.sizesUnavailable)
+        }
     }
 
     private fun backup(name: String, version: Int) = Backup(

@@ -167,6 +167,7 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.datastore.preferences)
     implementation(libs.lifecycle)
+    implementation(libs.lifecycle.process)
     implementation(libs.biometric)
     implementation(libs.kaml)
     implementation(libs.security.crypto)

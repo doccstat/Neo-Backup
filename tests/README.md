@@ -42,11 +42,19 @@ providers, system UIDs in secondary profiles, invalid/multiple resume PIDs,
 and PIDs that disappeared or now belong to another profile. To demonstrate
 regressions against an earlier script, set `PAUSE_SCRIPT` to its path.
 
+`PackageSizesTest` uses the real catalog flow with suspended fake size reads to
+check metadata-first delivery, immutable pending/failed results, foreground
+pause/resume, cancellation after an uninterruptible call, skipped special and
+uninstalled rows, backup notifications during a blocked query, and unknown-last
+size sorting in both directions. These JVM tests need neither root nor Android
+services; they are not a device speed benchmark.
+
 The Android tests in `src/androidTest/kotlin/tests/AndroidProfileTest.kt` are
 read-only profile/metadata checks. `PackageRefreshTest` checks that refreshes
 called from Main read metadata on IO without querying storage sizes, retain the
 newest uninstalled-app metadata, skip unknown/special app rows, and share one
-catalog flow across screens. It uses a recording DAO, not the real database.
+catalog flow across screens. It also checks pending/unavailable totals and actual
+size values for the test app itself. It uses a recording DAO, not the real database.
 Compile both with `./gradlew compileDebugAndroidTestKotlin`; run only these
 classes on an explicitly selected test device/profile. The other upstream
 instrumentation tests are not covered by this read-only guarantee.
