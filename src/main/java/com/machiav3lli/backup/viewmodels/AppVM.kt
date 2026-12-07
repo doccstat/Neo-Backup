@@ -32,16 +32,16 @@ import com.machiav3lli.backup.data.repository.BlocklistRepository
 import com.machiav3lli.backup.data.repository.PackageRepository
 import com.machiav3lli.backup.manager.handler.BackupRestoreHelper
 import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
-import com.machiav3lli.backup.manager.handler.showNotification
-import com.machiav3lli.backup.manager.profiles.ProfileBackupBackend
+import com.machiav3lli.backup.manager.profiles.LegacyProfileVault
+import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.manager.profiles.ProfileDiscovery
 import com.machiav3lli.backup.manager.profiles.ProfileSnapshot
 import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.ui.activities.NeoActivity
-import com.machiav3lli.backup.utils.SystemUtils
 import com.machiav3lli.backup.utils.TraceUtils.trace
 import com.machiav3lli.backup.utils.extensions.NeoViewModel
+import com.machiav3lli.backup.utils.showNotification
 import kotlinx.collections.immutable.minus
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
@@ -67,11 +67,11 @@ class AppVM(
     private val packageName: MutableStateFlow<String> = MutableStateFlow("")
 
     private val appExtras = appExtrasRepository.getFlow(packageName).mapLatest {
-        it ?: AppExtras(packageName.value ?: "")
+        it ?: AppExtras(packageName.value)
     }
 
     private val allTags = appExtrasRepository.getTagsMapFlow()
-        .mapLatest { it.map(ExtrasTags::customTags).flatten().toPersistentSet() }
+        .mapLatest { it.flatMap(ExtrasTags::customTags).toPersistentSet() }
         .trace { "*** allTags <<- ${it.size}" }
 
     val appState = combine(
@@ -98,7 +98,6 @@ class AppVM(
     val snackbarText: StateFlow<String>
         field = MutableStateFlow("")
 
-    private var notificationId: Int = SystemUtils.now.toInt()
     val dismissNow = mutableStateOf(false)
 
     data class Profiles(
@@ -131,38 +130,39 @@ class AppVM(
                     val copies = withContext(Dispatchers.IO) { ProfileDiscovery(NeoApp.context).copies(pn) }
                     profiles.update { it.copy(targets = copies.targets, message = copies.messages.joinToString("\n")) }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { profiles.update { it.copy(message = "Other profiles unavailable: ${e.message}") } }
+                catch (e: Exception) { profiles.update { it.copy(message = NeoApp.context.getString(R.string.profile_discovery_failed, e.localizedMessage)) } }
             }
             // History neither blocks target choices nor depends on the source user still existing.
             launch {
                 try {
                     val snapshots = withContext(Dispatchers.IO) {
-                        ProfileBackupBackend(NeoApp.context).snapshots(pn).map { it.snapshot }
+                        LegacyProfileVault.snapshots(pn).map { it.snapshot }
                     }
                     profiles.update { it.copy(snapshots = snapshots) }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { profiles.update { it.copy(historyMessage = "Profile history unavailable: ${e.message}") } }
+                catch (e: Exception) { profiles.update { it.copy(historyMessage = NeoApp.context.getString(R.string.profile_history_failed, e.localizedMessage)) } }
             }
         }
     }
 
-    fun restoreProfile(target: ProfileTarget, snapshot: ProfileSnapshot, kinds: Set<ProfileData>) =
-        runProfileRestore(target) { it.restore(target, snapshot, kinds) }
-
-    fun restoreLegacy(target: ProfileTarget, backup: Backup, kinds: Set<ProfileData>) =
-        runProfileRestore(target) { it.restoreLegacy(target, backup, kinds) }
-
-    private fun runProfileRestore(target: ProfileTarget, action: suspend (ProfileBackupBackend) -> Unit) {
+    fun restoreVault(app: Package, target: ProfileTarget, snapshot: ProfileSnapshot, kinds: Set<ProfileData>) {
         if (profiles.value.busy || target.packageName != packageName.value) return
         profiles.update { it.copy(busy = true, result = "") }
         viewModelScope.launch {
             NeoApp.wakelock(true)
-            var message = "Restore interrupted; target data may be partial."
+            var message = NeoApp.context.getString(R.string.restoreFailure)
             try {
-                withContext(Dispatchers.IO) { action(ProfileBackupBackend(NeoApp.context)) }
+                withContext(Dispatchers.IO) {
+                    ProfileRules.requireRestore(snapshot.target, target)
+                    LegacyProfileVault.withBackup(snapshot, kinds, NeoApp.context.cacheDir) { backup ->
+                        val result = BackupRestoreHelper.restore(NeoApp.context, null, requireNotNull(NeoApp.shellHandler),
+                            app, kinds.fold(0) { mask, kind -> mask or kind.mode }, backup, destination = target)
+                        check(result.succeeded) { result.message }
+                    }
+                }
                 message = NeoApp.context.getString(R.string.restoreSuccess)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = "Restore stopped: ${e.message}" }
+            catch (e: Exception) { message = NeoApp.context.getString(R.string.profile_action_error, target.user.id, e.localizedMessage) }
             finally {
                 NeoApp.wakelock(false)
                 profiles.update { it.copy(busy = false,
@@ -191,13 +191,11 @@ class AppVM(
                     users = users,
                     onDismiss = { dismissNow.value = true }
                 ) { message ->
-                    showNotification(
-                        NeoApp.NB,
-                        NeoActivity::class.java,
-                        notificationId++,
-                        pkg.packageLabel,
-                        message,
-                        true
+                    NeoApp.NB.showNotification(
+                        parentActivity = NeoActivity::class.java,
+                        title = pkg.packageLabel,
+                        text = message,
+                        autoCancel = true,
                     )
                 }
                 updatePackage(pkg.packageName)
@@ -213,7 +211,7 @@ class AppVM(
         }
     }
 
-    fun deleteBackup(backup: Backup) {              //TODO hg42 launchDeleteBackup ?
+    fun deleteBackup(backup: Backup) {
         viewModelScope.launch {
             packageRepository.deleteBackup(appState.value.pkg, backup) {
                 dismissNow.value = true
@@ -245,9 +243,9 @@ class AppVM(
         }
     }
 
-    fun rewriteBackup(backup: Backup, changedBackup: Backup) {
+    fun rewriteBackup(backup: Backup, transform: Backup.() -> Backup) {
         viewModelScope.launch {
-            packageRepository.rewriteBackup(appState.value.pkg, backup, changedBackup)
+            packageRepository.rewriteBackup(appState.value.pkg, backup, transform)
         }
     }
 

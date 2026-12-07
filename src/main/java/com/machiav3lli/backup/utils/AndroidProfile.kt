@@ -11,6 +11,8 @@ internal object AndroidProfile {
     // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/os/UserHandle.java
     private const val UID_RANGE = 100_000
 
+    fun appId(uid: Int) = uid % UID_RANGE
+
     fun fromUid(uid: Int): Int {
         require(uid >= 0) { "Cannot determine Android profile from invalid UID $uid" }
         return uid / UID_RANGE
@@ -19,5 +21,5 @@ internal object AndroidProfile {
     /** Includes isolated app UIDs, but excludes system UIDs in every profile. */
     fun isAppUidInProfile(uid: Int, profileId: Int): Boolean =
         uid >= 0 && profileId >= 0 && uid / UID_RANGE == profileId &&
-            uid % UID_RANGE >= 10_000 // Android Process.FIRST_APPLICATION_UID
+            appId(uid) >= 10_000 // Android Process.FIRST_APPLICATION_UID
 }

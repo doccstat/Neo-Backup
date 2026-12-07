@@ -28,11 +28,12 @@ import com.machiav3lli.backup.data.dbs.entity.SpecialInfo
 import com.machiav3lli.backup.data.preferences.traceBackups
 import com.machiav3lli.backup.manager.handler.LogsHandler
 import com.machiav3lli.backup.manager.handler.ShellCommands
-import com.machiav3lli.backup.manager.handler.findBackups
+import com.machiav3lli.backup.manager.handler.findBackupsPackage
 import com.machiav3lli.backup.ui.pages.pref_flatStructure
 import com.machiav3lli.backup.ui.pages.pref_ignoreLockedInHousekeeping
-import com.machiav3lli.backup.ui.pages.pref_paranoidBackupLists
 import com.machiav3lli.backup.utils.FileUtils
+import com.machiav3lli.backup.utils.ProfileData
+import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.utils.StorageLocationNotConfiguredException
 import com.machiav3lli.backup.utils.SystemUtils
 import com.machiav3lli.backup.utils.SystemUtils.getAndroidFolder
@@ -65,6 +66,22 @@ data class Package private constructor(val packageName: String) {
     // toPackageList
     internal constructor(appInfo: AppInfo) : this(appInfo.packageName) {
         this.packageInfo = appInfo
+    }
+
+    var profileTarget: ProfileTarget? = null
+        private set
+
+    /** An operation-local copy, never inserted into the package-name-only app catalog. */
+    fun forProfile(target: ProfileTarget): Package {
+        require(packageName == target.packageName)
+        val info = AppInfo(packageName, packageLabel, target.versionName, target.versionCode.toInt(),
+            target.user.id, target.apks.first(), target.apks.drop(1).toTypedArray(), false, target.permissions).apply {
+            installed = true
+            apkDir = sourceDir
+            dataDir = target.ce
+            deDataDir = target.de
+        }
+        return Package(info).also { it.profileTarget = target }
     }
 
     internal fun withStorageStats(stats: StorageStats?): Package = copy().also {
@@ -109,15 +126,14 @@ data class Package private constructor(val packageName: String) {
             )
             this.packageInfo = AppInfo(context, pi)
             refreshStorageStats(context)
-        } catch (e: PackageManager.NameNotFoundException) {
+        } catch (_: PackageManager.NameNotFoundException) {
             try {
                 this.packageInfo = SpecialInfo.getSpecialInfos(context)
                     .find { it.packageName == this.packageName }!!
             } catch (e: Throwable) {
-                //TODO hg42 Timber.i("$packageName is not installed")
                 this.packageInfo = latestBackup?.toAppInfo() ?: run {
                     throw AssertionError(
-                        "Backup History is empty and package is not installed. The package is completely unknown?",     //TODO hg42 remove package from database???
+                        "Backup History is empty and package is not installed. The package is completely unknown?",
                         e
                     )
                 }
@@ -126,14 +142,6 @@ data class Package private constructor(val packageName: String) {
     }
 
     fun runOrLog(todo: () -> Unit) {
-        try {
-            todo()
-        } catch (e: Throwable) {
-            LogsHandler.unexpectedException(e, packageName)
-        }
-    }
-
-    suspend fun runSuspendOrLog(todo: suspend () -> Unit) {
         try {
             todo()
         } catch (e: Throwable) {
@@ -174,8 +182,12 @@ data class Package private constructor(val packageName: String) {
     }
 
     fun getBackupsFromBackupDir(): Set<Backup> {
-        // TODO hg42 may also find glob *packageName* for now so we need to take the correct package
-        return NeoApp.context.findBackups(packageName)[packageName] ?: emptySet()
+        return runCatching {
+            invalidateCacheForPackage(packageName)
+            findBackupsPackage(packageName)[packageName] ?: emptySet()
+        }.onFailure {
+            LogsHandler.logException(it, backTrace = true)
+        }.getOrDefault(emptySet())
     }
 
     fun refreshBackupList() {
@@ -232,11 +244,11 @@ data class Package private constructor(val packageName: String) {
             } ${TraceUtils.methodName(2)}"
         }
         setBackupList(backupList.filterNot {
-            it.packageName == backup.packageName
-                    && it.backupDate == backup.backupDate
+            it.sameGeneration(backup)
         }.toSet().plus(newBackup))
     }
 
+    // TODO consider it as replacement for $_deleteBackup
     private fun removeBackupFromList(backup: Backup) {
         traceBackups {
             "<$packageName> removeBackupFromList: ${
@@ -246,23 +258,18 @@ data class Package private constructor(val packageName: String) {
             } ${TraceUtils.methodName(2)}"
         }
         setBackupList(backupList.filterNot {
-            it.packageName == backup.packageName
-                    && it.backupDate == backup.backupDate
+            it.sameGeneration(backup)
         }.toSet())
     }
 
     fun addNewBackup(backup: Backup) {
         traceBackups { "<${backup.packageName}> add backup ${backup.backupDate}" }
-        if (pref_paranoidBackupLists.value)
-            refreshBackupList()  // no more necessary, because members file/dir/tag are set by createBackup
-        else {
-            addBackupToList(backup)
-        }
+        addBackupToList(backup)
     }
 
-    private fun _deleteBackup(backup: Backup) {
+    private fun deleteBackup(backup: Backup) {
         traceBackups { "<${backup.packageName}> delete backup ${backup.backupDate}" }
-        if (backup.packageName != packageName) {    //TODO hg42 probably paranoid
+        if (backup.packageName != packageName) {
             throw RuntimeException("Asked to delete a backup of ${backup.packageName} but this object is for $packageName")
         }
         val parent = backup.file?.parent
@@ -272,31 +279,28 @@ data class Package private constructor(val packageName: String) {
             if (isPlausiblePath(parent.path))
                 runCatching { it.delete() }   // delete the directory (but never the contents)
         }
-        if (!pref_paranoidBackupLists.value)
-            runOrLog {
-                removeBackupFromList(backup)
-            }
     }
 
-    fun deleteBackup(backup: Backup) {
-        _deleteBackup(backup)
-        if (pref_paranoidBackupLists.value)
-            runOrLog { refreshBackupList() }                // get real state of file system
+    fun removeBackup(backup: Backup) {
+        deleteBackup(backup)
+        removeBackupFromList(backup)
     }
 
     fun rewriteBackup(
         backup: Backup,
-        changedBackup: Backup,
-    ) {      //TODO hg42 change to rewriteBackup(backup: Backup, applyParameters)
+        transform: Backup.() -> Backup,
+    ) {
+        val changedBackup = backup.transform()
         traceBackups { "<${changedBackup.packageName}> rewrite backup ${changedBackup.backupDate}" }
         if (changedBackup.dir == null) changedBackup.dir = backup.dir
         if (changedBackup.file == null) changedBackup.file = backup.file
-        if (changedBackup.packageName != packageName) {             //TODO hg42 probably paranoid
-            throw RuntimeException("Asked to rewrite a backup of ${changedBackup.packageName} but this object is for $packageName")
-        }
-        if (changedBackup.backupDate != backup.backupDate) {        //TODO hg42 probably paranoid
-            throw RuntimeException("Asked to rewrite a backup from ${changedBackup.backupDate} but the original backup is from ${backup.backupDate}")
-        }
+        if (changedBackup.packageName != packageName) throw RuntimeException(
+            "Asked to rewrite a backup of ${changedBackup.packageName} but this object is for $packageName"
+        )
+        if (changedBackup.backupDate != backup.backupDate) throw RuntimeException(
+            "Asked to rewrite a backup from ${changedBackup.backupDate} but the original backup is from ${backup.backupDate}"
+        )
+
         runOrLog {
             synchronized(this) {
                 backup.file?.apply {
@@ -304,32 +308,25 @@ data class Package private constructor(val packageName: String) {
                 }
             }
         }
-        if (pref_paranoidBackupLists.value)
-            runOrLog { refreshBackupList() }                // get real state of file system
-        else {
-            replaceBackupFromList(backup, changedBackup)
-        }
+        replaceBackupFromList(backup, changedBackup)
     }
 
     fun deleteAllBackups() {
         val backups = backupsNewestFirst.toMutableList()
         while (backups.isNotEmpty()) {
             backups.removeLastOrNull()?.let { backup ->
-                _deleteBackup(backup)
+                removeBackup(backup)
             }
         }
-        if (pref_paranoidBackupLists.value)
-            runOrLog { refreshBackupList() }                // get real state of file system only once
     }
 
     fun deleteOldestBackups(keep: Int) {
-        // the algorithm could eventually be more elegant, without managing two lists,
-        // but it's on the safe side for now
+        // TODO revamp/simplify
         val backups = backupsNewestFirst.toMutableList()
         val deletableBackups = backups.let {
             if (pref_ignoreLockedInHousekeeping.value) it
-            else it.filterNot { it.persistent }
-        }.drop(keep).toMutableList()
+            else it.filterNot { bkp -> bkp.persistent }
+        }.groupBy { it.profileId }.values.flatMap { it.drop(keep) }.toMutableList()
         traceBackups {
             "<$packageName> deleteOldestBackups keep=$keep ${
                 TraceUtils.formatBackups(
@@ -339,7 +336,7 @@ data class Package private constructor(val packageName: String) {
         }
         while (deletableBackups.isNotEmpty()) {
             deletableBackups.removeLastOrNull()?.let { backup ->
-                _deleteBackup(backup)
+                removeBackup(backup)
             }
         }
     }
@@ -367,6 +364,9 @@ data class Package private constructor(val packageName: String) {
     val isSpecial: Boolean
         get() = packageInfo.isSpecial
 
+    val cannotHandle: Boolean
+        get() = isSpecial && packageInfo !is SpecialInfo
+
     val packageLabel: String
         get() = packageInfo.packageLabel.ifEmpty { packageName }
 
@@ -393,6 +393,7 @@ data class Package private constructor(val packageName: String) {
         else "android.resource://${packageName}/${packageInfo.icon}"
 
     fun getExternalDataPath(): String {
+        profileTarget?.let { return ProfileData.EXTERNAL.path(it) }
         val user = ShellCommands.currentProfile.toString()
         return getAndroidFolder("data", user, SystemUtils::isWritablePath)
             ?.absolutePath
@@ -401,6 +402,7 @@ data class Package private constructor(val packageName: String) {
     }
 
     fun getObbFilesPath(): String {
+        profileTarget?.let { return ProfileData.OBB.path(it) }
         val user = ShellCommands.currentProfile.toString()
         return getAndroidFolder("obb", user, SystemUtils::isWritablePath)
             ?.absolutePath
@@ -409,6 +411,7 @@ data class Package private constructor(val packageName: String) {
     }
 
     fun getMediaFilesPath(): String {
+        profileTarget?.let { return ProfileData.MEDIA.path(it) }
         val user = ShellCommands.currentProfile.toString()
         return getAndroidFolder("media", user, SystemUtils::isWritablePath)
             ?.absolutePath
@@ -429,7 +432,7 @@ data class Package private constructor(val packageName: String) {
         get() = latestBackup?.let { it.versionCode < versionCode } ?: false
 
     val isNew: Boolean
-        get() = !hasBackups && !isSystem    //TODO hg42 && versionCode > lastSeenVersionCode
+        get() = !hasBackups && !isSystem
 
     val isNewOrUpdated: Boolean
         get() = isUpdated || isNew
@@ -509,18 +512,6 @@ data class Package private constructor(val packageName: String) {
             else
                 StorageFile.invalidateCache {
                     it.contains(packageName)            // also matches *packageName* !
-                }
-        }
-
-        fun invalidateBackupCacheForPackage(packageName: String = "") {
-            if (packageName.isEmpty())
-                StorageFile.invalidateCache {
-                    true //it.startsWith(backupDirConfigured)
-                }
-            else
-                StorageFile.invalidateCache {
-                    //it.startsWith(backupDirConfigured) &&
-                    it.contains(packageName)
                 }
         }
 

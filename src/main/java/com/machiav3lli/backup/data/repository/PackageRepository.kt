@@ -17,7 +17,6 @@ import com.machiav3lli.backup.manager.handler.ShellCommands
 import com.machiav3lli.backup.utils.getPackageStorageStats
 import com.machiav3lli.backup.utils.toPackageList
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -28,7 +27,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-@OptIn(FlowPreview::class)
 class PackageRepository(
     private val dao: AppInfoDao,
     private val appContext: Application,
@@ -47,6 +45,9 @@ class PackageRepository(
 
     fun getBackupsMap(): Map<String, Set<Backup>> =
         backupsCache.getBackupsMap()
+
+    val isInitialized: Boolean
+        get() = backupsCache.isInitialized
 
     fun getBackupsList(): List<Backup> =
         backupsCache.getBackupsList()
@@ -93,7 +94,7 @@ class PackageRepository(
             getBackups(packageName).maxByOrNull { it.backupDate }?.toAppInfo()
         }
         if (new != null && !new.isSpecial) {
-            dao.update(new)
+            dao.upsert(new)
         }
     }
 
@@ -107,7 +108,7 @@ class PackageRepository(
         backupsCache.updateBackups(packageName, backups)
     }
 
-    fun replaceAllBackups(backups: List<Backup>) = runBlocking(cc) {
+    fun replaceAllBackups(backups: Map<String, Set<Backup>>) = runBlocking(cc) {
         backupsCache.replaceAll(backups)
     }
 
@@ -119,15 +120,15 @@ class PackageRepository(
         backupsCache.removeAll(packageNames)
     }
 
-    suspend fun rewriteBackup(pkg: Package?, backup: Backup, changedBackup: Backup) {
-        pkg?.rewriteBackup(backup, changedBackup)
+    suspend fun rewriteBackup(pkg: Package?, backup: Backup, transform: Backup.() -> Backup) {
+        pkg?.rewriteBackup(backup, transform)
     }
 
     suspend fun deleteAppInfoOf(packageName: String) = dao.deleteAllOf(packageName)
 
     suspend fun deleteBackup(pkg: Package?, backup: Backup, onDismiss: () -> Unit) =
         pkg?.let { pkg ->
-            pkg.deleteBackup(backup)
+            pkg.removeBackup(backup)
             if (!pkg.isInstalled && pkg.backupList.isEmpty() && backup.packageLabel != "? INVALID") {
                 dao.deleteAllOf(pkg.packageName)
                 onDismiss()

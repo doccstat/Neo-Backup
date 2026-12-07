@@ -20,6 +20,7 @@ package com.machiav3lli.backup.manager.actions
 import android.content.Context
 import android.os.Build
 import com.machiav3lli.backup.data.dbs.entity.Backup
+import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.manager.handler.ShellHandler
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.quote
@@ -87,7 +88,7 @@ class RestoreSystemAppAction(context: Context, work: AppActionWork?, shell: Shel
         } ?: throw RestoreFailedException("Could not find apk location in backup")
     }
 
-    override fun pauseApp(type: String, wh: When, packageName: String) {
+    override fun pauseApp(type: String, wh: When, app: Package) {
         // system apps will not be paused
     }
 }

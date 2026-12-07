@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,12 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.machiav3lli.backup.ALT_MODE_APK
 import com.machiav3lli.backup.ALT_MODE_BOTH
 import com.machiav3lli.backup.ALT_MODE_DATA
-import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.R
-import com.machiav3lli.backup.data.entity.BooleanPref
 import com.machiav3lli.backup.data.entity.ColoringState
 import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.data.preferences.traceCompose
@@ -60,15 +58,10 @@ import com.machiav3lli.backup.ui.compose.icons.Phosphor
 import com.machiav3lli.backup.ui.compose.icons.phosphor.ArchiveTray
 import com.machiav3lli.backup.ui.compose.icons.phosphor.ClockCounterClockwise
 import com.machiav3lli.backup.ui.compose.icons.phosphor.DiamondsFour
-import com.machiav3lli.backup.ui.compose.icons.phosphor.FloppyDisk
 import com.machiav3lli.backup.ui.compose.icons.phosphor.FunnelSimple
-import com.machiav3lli.backup.ui.compose.icons.phosphor.GameController
 import com.machiav3lli.backup.ui.compose.icons.phosphor.HardDrives
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Nut
-import com.machiav3lli.backup.ui.compose.icons.phosphor.PlayCircle
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Prohibit
-import com.machiav3lli.backup.ui.compose.icons.phosphor.ProhibitInset
-import com.machiav3lli.backup.ui.compose.icons.phosphor.ShieldCheckered
 import com.machiav3lli.backup.ui.compose.theme.ColorAPK
 import com.machiav3lli.backup.ui.compose.theme.ColorData
 import com.machiav3lli.backup.ui.dialogs.BaseDialog
@@ -85,7 +78,7 @@ fun BatchPage(
     backupBoolean: Boolean,
 ) {
     val neoActivity = LocalActivity.current as NeoActivity
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val openBatchDialog = remember { mutableStateOf(false) }
     val openBlocklist = retain { mutableStateOf(false) }
 
@@ -312,102 +305,3 @@ fun BatchPage(
         }
     }
 }
-
-val pref_backupDeviceProtectedData = BooleanPref(
-    key = "srv-bkp.backupDeviceProtectedData",
-    titleId = R.string.prefs_deviceprotecteddata,
-    summaryId = R.string.prefs_deviceprotecteddata_summary,
-    icon = Phosphor.ShieldCheckered,
-    defaultValue = true
-)
-
-val pref_backupExternalData = BooleanPref(
-    key = "srv-bkp.backupExternalData",
-    titleId = R.string.prefs_externaldata,
-    summaryId = R.string.prefs_externaldata_summary,
-    icon = Phosphor.FloppyDisk,
-    defaultValue = true
-)
-
-val pref_backupObbData = BooleanPref(
-    key = "srv-bkp.backupObbData",
-    titleId = R.string.prefs_obbdata,
-    summaryId = R.string.prefs_obbdata_summary,
-    icon = Phosphor.GameController,
-    defaultValue = true
-)
-
-val pref_backupMediaData = BooleanPref(
-    key = "srv-bkp.backupMediaData",
-    titleId = R.string.prefs_mediadata,
-    summaryId = R.string.prefs_mediadata_summary,
-    icon = Phosphor.PlayCircle,
-    defaultValue = true
-)
-
-val pref_backupNoBackupData = BooleanPref(
-    key = "srv-bkp.backupNoBackupData",
-    titleId = R.string.prefs_nobackupdata,
-    summaryId = R.string.prefs_nobackupdata_summary,
-    icon = Phosphor.ProhibitInset,
-    defaultValue = false,
-    onChanged = { NeoApp.assets.updateExcludeFiles() },
-)
-
-val pref_backupCache = BooleanPref(
-    key = "srv-bkp.backupCache",
-    titleId = R.string.prefs_backupcache,
-    summaryId = R.string.prefs_backupcache_summary,
-    icon = Phosphor.Prohibit,
-    defaultValue = false
-)
-
-
-val pref_restoreDeviceProtectedData = BooleanPref(
-    key = "srv-rst.restoreDeviceProtectedData",
-    titleId = R.string.prefs_deviceprotecteddata_rst,
-    summaryId = R.string.prefs_deviceprotecteddata_rst_summary,
-    icon = Phosphor.ShieldCheckered,
-    defaultValue = true
-)
-
-val pref_restoreExternalData = BooleanPref(
-    key = "srv-rst.restoreExternalData",
-    titleId = R.string.prefs_externaldata_rst,
-    summaryId = R.string.prefs_externaldata_rst_summary,
-    icon = Phosphor.FloppyDisk,
-    defaultValue = true
-)
-
-val pref_restoreObbData = BooleanPref(
-    key = "srv-rst.restoreObbData",
-    titleId = R.string.prefs_obbdata_rst,
-    summaryId = R.string.prefs_obbdata_rst_summary,
-    icon = Phosphor.GameController,
-    defaultValue = true
-)
-
-val pref_restoreMediaData = BooleanPref(
-    key = "srv-rst.restoreMediaData",
-    titleId = R.string.prefs_mediadata_rst,
-    summaryId = R.string.prefs_mediadata_rst_summary,
-    icon = Phosphor.PlayCircle,
-    defaultValue = true
-)
-
-val pref_restoreNoBackupData = BooleanPref(
-    key = "srv-rst.restoreNoBackupData",
-    titleId = R.string.prefs_nobackupdata_rst,
-    summaryId = R.string.prefs_nobackupdata_rst_summary,
-    icon = Phosphor.ProhibitInset,
-    defaultValue = false,
-    onChanged = { NeoApp.assets.updateExcludeFiles() },
-)
-
-val pref_restoreCache = BooleanPref(
-    key = "srv-rst.restoreCache",
-    titleId = R.string.prefs_restorecache,
-    summaryId = R.string.prefs_restorecache_summary,
-    icon = Phosphor.Prohibit,
-    defaultValue = false
-)

@@ -23,11 +23,8 @@ import com.machiav3lli.backup.data.entity.ActionResult
 import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.manager.handler.BackupRestoreHelper
 import com.machiav3lli.backup.manager.handler.ShellHandler
-import com.machiav3lli.backup.manager.handler.ShellCommands
-import com.machiav3lli.backup.manager.profiles.ProfileBackupBackend
-import com.machiav3lli.backup.manager.profiles.ProfileBatch
 import com.machiav3lli.backup.manager.profiles.ProfileDiscovery
-import com.machiav3lli.backup.utils.ProfileData
+import com.machiav3lli.backup.R
 import com.machiav3lli.backup.utils.ProfileTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -39,12 +36,16 @@ import kotlin.system.measureTimeMillis
 class BackupActionTask(
     appInfo: Package, oAndBackupX: NeoActivity, shellHandler: ShellHandler, backupMode: Int,
     profileModes: Map<ProfileTarget, Int> = emptyMap(),
+    currentCopy: ProfileTarget? = null,
     setInfoBar: (String) -> Unit,
 ) : BaseActionTask(
     appInfo, oAndBackupX, shellHandler, backupMode,
     BackupRestoreHelper.ActionType.BACKUP, setInfoBar,
 ) {
-    private val profiles = profileModes.toMap()
+    private val sources = buildMap<ProfileTarget?, Int> {
+        putAll(profileModes)
+        if (mode != MODE_UNSET) put(currentCopy, mode)
+    }
 
     override fun onPreExecute() {
         super.onPreExecute()
@@ -59,25 +60,24 @@ class BackupActionTask(
             publishProgress()
             NeoApp.wakelock(true)
             try {
-                if (profiles.isNotEmpty()) {
-                    check(ShellCommands.currentProfile == 0) { "Other-profile backups require Neo in user 0" }
-                    val batch = ProfileBatch.backupApp(app.packageName, profiles)
-                    val backend = ProfileBackupBackend(mainActivityX)
-                    batch.execute(
-                        current = ProfileDiscovery(mainActivityX)::current,
-                        backup = { target -> backend.backup(target, ProfileData.fromMode(profiles.getValue(target))) },
-                        restore = { _, _ -> error("Unexpected restore in backup request") },
-                        progress = { _, _ -> },
-                    )
+                require(sources.isNotEmpty())
+                val discovery = ProfileDiscovery(mainActivityX)
+                sources.keys.filterNotNull().forEach {
+                    require(it.packageName == app.packageName)
+                    discovery.current(it)
                 }
-                currentCoroutineContext().ensureActive()
-                result = if (mode != MODE_UNSET) BackupRestoreHelper.backup(mainActivityX, null, shellHandler, app, mode)
-                    else ActionResult(app, null, "", true)
+                for ((source, selectedMode) in sources) {
+                    currentCoroutineContext().ensureActive()
+                    val saved = BackupRestoreHelper.backup(mainActivityX, null, shellHandler, app, selectedMode, source)
+                    result = saved
+                    check(saved.succeeded) { mainActivityX.getString(R.string.profile_action_error,
+                        source?.user?.id ?: app.packageInfo.profileId, saved.message) }
+                }
             } catch (e: CancellationException) {
-                result = ActionResult(app, null, "Backup interrupted; earlier selected copies may have completed", false)
+                result = ActionResult(app, null, mainActivityX.getString(R.string.backupFailure), false)
                 throw e
             } catch (e: Exception) {
-                result = ActionResult(app, null, "Backup stopped; earlier selected copies may have completed: ${e.message}", false)
+                result = ActionResult(app, null, e.localizedMessage ?: e.toString(), false)
             } finally { NeoApp.wakelock(false) }
         }
         NeoApp.addInfoLogText(

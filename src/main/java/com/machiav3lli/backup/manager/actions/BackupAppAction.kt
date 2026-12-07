@@ -36,6 +36,9 @@ import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.data.plugins.InternalShellScriptPlugin
 import com.machiav3lli.backup.data.preferences.traceAccess
 import com.machiav3lli.backup.manager.handler.BackupBuilder
+import com.machiav3lli.backup.manager.profiles.ProfileDirectories
+import com.machiav3lli.backup.manager.profiles.profileData
+import com.machiav3lli.backup.utils.ProfileData
 import com.machiav3lli.backup.manager.handler.LogsHandler
 import com.machiav3lli.backup.manager.handler.PGPHandler
 import com.machiav3lli.backup.manager.handler.ShellHandler
@@ -71,6 +74,7 @@ import com.machiav3lli.backup.utils.isPGPEncryptionEnabled
 import com.machiav3lli.backup.utils.isPasswordEncryptionEnabled
 import com.machiav3lli.backup.utils.suAddFiles
 import com.topjohnwu.superuser.ShellUtils
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipParameters
@@ -81,10 +85,10 @@ import timber.log.Timber
 import java.io.IOException
 import java.io.OutputStream
 
-// var COMPRESSION_TYPE = getCompressionType()
 open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellHandler) :
     BaseAppAction(context, work, shell) {
 
+    // TODO migrate to Arrow
     open fun run(app: Package, backupMode: Int): ActionResult {
         var backup: Backup? = null
         var ok = false
@@ -98,8 +102,7 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
         }
 
         try {
-            Timber.i("Backing up: ${app.packageName} (${app.packageLabel})")
-            //invalidateCacheForPackage(app.packageName)    //TODO hg42 ???
+            Timber.i("Backing up ${app.packageName} from user ${app.packageInfo.profileId}, mode=$backupMode")
             work?.setOperation("B")
 
             if (fakeSeconds > 0) {
@@ -143,6 +146,12 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
                 return handleException(e)
             }
 
+            val target = app.profileTarget
+            val requested = ProfileData.entries.filter { backupMode and it.mode != 0 }.toSet()
+            val paths by lazy { ProfileDirectories(context) }
+            val roots = target?.let { paths.check(it, requested, restoring = false) }
+            val modes = roots?.keys?.fold(backupMode and MODE_APK) { bits, kind -> bits or kind.mode } ?: backupMode
+            check(modes != 0) { "None of the selected data directories exist for ${app.packageName}" }
             val backupBuilder = try {
                 BackupBuilder(app.packageInfo, appBackupBaseDir)
             } catch (e: Throwable) {
@@ -154,11 +163,11 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
             val backupInstanceDir = backupBuilder.backupDir
             val pauseApp = pref_backupPauseApps.value
             if (pauseApp)
-                pauseApp(type = "backup", wh = When.pre, packageName = app.packageName)
+                pauseApp(type = "backup", wh = When.PRE, app = app)
 
             try {
                 fun doBackup(mode: Int, todo: () -> Unit) {
-                    if ((backupMode and mode) != 0) {
+                    if ((modes and mode) != 0) {
                         Timber.i("$app: Backing up ${batchModes[mode]}")
                         work?.setOperation(batchOperations[mode]!!)
                         todo()
@@ -208,9 +217,15 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
                 val backupSize = backupInstanceDir.listFiles().sumOf { it.size }
                 backupBuilder.setSize(backupSize)
 
+                if (target != null) {
+                    check(roots == paths.check(target, requested, restoring = false)) { "Selected source changed during backup" }
+                }
                 backup = backupBuilder.createBackup()
-
+                if (roots != null) check(backup.profileData().containsAll(roots.keys)) {
+                    "Missing selected archives for user ${target.user.id}: ${roots.keys - backup.profileData()}"
+                }
                 ok = backup.file != null
+                if (!ok) throw BackupFailedException("Could not write backup properties", null)
 
             } catch (e: BackupFailedException) {
                 return handleException(e)
@@ -221,22 +236,18 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
             } finally {
                 work?.setOperation("======")
                 if (pauseApp)
-                    pauseApp(type = "backup", wh = When.post, packageName = app.packageName)
-                if (backup == null)
-                    backup = backupBuilder.createBackup()
-                // TODO maybe need to handle some emergent props
-                if (ok)
-                    app.addNewBackup(backup)
+                    pauseApp(type = "backup", wh = When.POST, app = app)
+                if (ok) app.addNewBackup(requireNotNull(backup))
                 else {
-                    Timber.d("Backup failed -> deleting it")
-                    app.deleteBackup(backup)
+                    backupBuilder.backupPropsFile.delete()
+                    backupInstanceDir.deleteRecursive()
                 }
             }
         } catch (e: Throwable) {
             return handleException(e)
         } finally {
             work?.setOperation("======>")
-            Timber.i("${app.packageName}: Backup done: ${backup}")
+            Timber.i("${app.packageName}: Backup done: $backup")
         }
         return ActionResult(app, backup, "", true)
     }
@@ -317,7 +328,10 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
         try {
             TarArchiveOutputStream(outStream).use { archive ->
                 archive.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
-                archive.suAddFiles(allFilesToBackup)
+                if (allFilesToBackup.isEmpty()) {
+                    archive.putArchiveEntry(TarArchiveEntry("./"))
+                    archive.closeArchiveEntry()
+                } else archive.suAddFiles(allFilesToBackup)
             }
         } finally {
             Timber.d("Done compressing. Closing archive stream.")
@@ -327,14 +341,15 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
 
     @Throws(BackupFailedException::class)
     private fun assembleFileList(sourcePath: String): List<ShellHandler.FileInfo> {
-        // get and filter the whole tree at once //TODO use iterator instead of list
         return try {
             val excludeCache = !pref_backupCache.value
             val allFilesToBackup =
                 shell.suGetDetailedDirectoryContents(sourcePath, true, sourcePath)
-                    .filterNot { f: ShellHandler.FileInfo -> f.filename in NeoApp.assets.DATA_BACKUP_EXCLUDED_BASENAMES } //TODO basenames! not all levels
-                    .filterNot { f: ShellHandler.FileInfo -> f.filename in NeoApp.assets.DATA_EXCLUDED_NAMES }
-                    .filterNot { f: ShellHandler.FileInfo -> excludeCache && f.filename in NeoApp.assets.DATA_EXCLUDED_CACHE_DIRS }
+                    .filterNot { f: ShellHandler.FileInfo ->
+                        f.filename in NeoApp.assets.DATA_BACKUP_EXCLUDED_BASENAMES
+                                || f.filename in NeoApp.assets.DATA_EXCLUDED_NAMES
+                                || (excludeCache && f.filename in NeoApp.assets.DATA_EXCLUDED_CACHE_DIRS)
+                    }
             allFilesToBackup
         } catch (e: ShellCommandFailedException) {
             throw BackupFailedException("Could not list contents of $sourcePath", e)
@@ -351,13 +366,14 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
         filesToBackup: List<ShellHandler.FileInfo>,
         compress: Boolean,
         iv: ByteArray?,
+        existingDirectory: Boolean = false,
     ): Boolean {
         Timber.i(
             "Backing up %s got %d files to backup",
             dataType,
             filesToBackup.size
         )
-        if (filesToBackup.isEmpty()) {
+        if (filesToBackup.isEmpty() && !existingDirectory) {
             Timber.i("Nothing to backup for $dataType. Skipping")
             return false
         }
@@ -384,7 +400,8 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
         iv: ByteArray?,
     ): Boolean {
         val filesToBackup = assembleFileList(sourcePath)
-        return genericBackupData(dataType, backupInstanceDir, filesToBackup, compress, iv)
+        return genericBackupDataTarApi(dataType, backupInstanceDir, filesToBackup, compress, iv,
+            existingDirectory = filesToBackup.isEmpty() && RootFile(sourcePath).isDirectory)
     }
 
     @SuppressLint("RestrictedApi")
@@ -403,7 +420,6 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
 
         val outStream = createArchiveFile(dataType, backupInstanceDir, compress, iv)
 
-        var result = false
         try {
             val tarScript = InternalShellScriptPlugin.findScript("tar").toString()
 
@@ -419,43 +435,12 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
 
             val (code, err) = runAsRootPipeOutCollectErr(outStream, cmd)
 
-            //---------- ignore error code, because sockets may trigger it
-            // if (err != "") {
-            //     Timber.i(err)
-            //     if (code != 0)
-            //         throw ScriptException(err)
-            // }
-            //---------- instead look at error output and ignore some of the messages
-            if (code != 0)
-                Timber.i("tar returns: code $code: $err") // at least log the full error
-
-            val errLines = err
-                .split("\n")
-                .filterNot { line ->
-                    line.isBlank()
-                            || line.contains("tar: unknown file type") // e.g. socket 140000
-                            || line.contains("tar: had errors") // summary at the end
-                }
-
-            // Ignoring the error code looks problematic, but it was checked.
-            // It's not like it should, but the world isn't perfect.
-            // 1. The unknown file type is a known thing and is about sockets or in general files that
-            //    cannot be added to an archive or unsupported by tar.
-            //    You know, tar is able to pack the most of all archivers.
-            // 2. The "had errors" was added in this commit of toybox tar:
-            //    https://github.com/landley/toybox/commit/3b71ff9d7e4cab52b9d421bc8daf2bdd7810731d
-            //    it is additional to the real error messages.
-            //    If any error was found, this message is added as a summary at the end.
-
-            // so if there are remaining lines *and* the code is non-zero, we throw an exception
-            if (errLines.isNotEmpty()) {
-                val errFiltered = errLines.joinToString("\n")
-                Timber.i(errFiltered)
-                if (code != 0)
-                    throw ScriptException(errFiltered)
+            if (code != 0) {
+                // Toybox reports skipped sockets as "unknown file type" followed by "had errors".
+                val lines = err.lineSequence().filterNot { it.isBlank() || it.contains("tar: had errors") }.toList()
+                if (lines.isEmpty() || lines.any { !it.contains("tar: unknown file type") })
+                    throw ScriptException("tar exited $code for $sourcePath: $err")
             }
-
-            result = true
         } catch (e: IOException) {
             val message = "${e::class.canonicalName} occurred on $dataType backup: $e"
             Timber.e(message)
@@ -468,7 +453,7 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
             Timber.d("Done compressing. Closing archive stream.")
             outStream.close()
         }
-        return result
+        return true
     }
 
     @Throws(BackupFailedException::class, CryptoSetupException::class)
@@ -530,7 +515,6 @@ open class BackupAppAction(context: Context, work: AppActionWork?, shell: ShellH
         for (apk in apksToBackup) {
             try {
                 Timber.i("${app.packageName}: $apk")
-                //TODO wech suCopyFileToDocument(apk, backupInstanceDir)
                 copyRootFileToDocument(apk, backupInstanceDir, RootFile(apk).name)
             } catch (e: IOException) {
                 Timber.e("$app: Could not backup apk $apk: $e")

@@ -68,17 +68,16 @@ Till the version 0.9.3 there's been no structural change in how the app handles 
 
 ## Fork development
 
-This fork integrates upstream `main` at `5feaecba26e18e63104388b599b317369eda9011`,
-retaining the profile-aware dialogs and shared, off-main-thread package refresh.
-This is a development snapshot, not a new upstream release; the upstream version
-remains 8.3.18 (8331). CI builds an **unsigned** APK, not an installable signed release.
+This fork is based on upstream `1f770537fbcb59d8bce64d9e1496be18e1abe9df`.
+Select one or more app copies in **Backup** to create a separate ordinary backup
+for each. Select a history entry and choose **Restore to** independently. CI
+builds an unsigned APK.
 
 The app list loads before storage sizes. Sizes update while the app is visible;
 pending or unavailable sizes are labelled, not shown as zero. Size sorting places
 unknown sizes last in either direction and updates as results arrive. Filtered
 size totals remain pending/unavailable until every included installed app has a
-result. Backup-cache updates do not restart size calculation. Backup/restore
-behavior is unchanged.
+result. Backup-cache updates do not restart size calculation.
 
 New size-status text uses the English source catalog (`src/main/res/values/strings.xml`),
 with Android's normal English fallback until translated through the existing

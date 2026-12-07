@@ -23,7 +23,7 @@ class PackageRefreshWiringTest(unittest.TestCase):
         self.assertIn("catch (e: PackageManager.NameNotFoundException)", UPDATE)
         self.assertIn("getBackups(packageName).maxByOrNull { it.backupDate }?.toAppInfo()", UPDATE)
         self.assertIn("new != null && !new.isSpecial", UPDATE)
-        self.assertIn("dao.update(new)", UPDATE)
+        self.assertIn("dao.upsert(new)", UPDATE)
 
     def test_all_screens_share_the_catalog_without_persistent_replay(self):
         self.assertIn("private val packagesFlow by lazy", SOURCE)

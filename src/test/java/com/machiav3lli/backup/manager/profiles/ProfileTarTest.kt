@@ -59,8 +59,8 @@ class ProfileTarTest {
         ProfileTar.validate(ByteArrayInputStream(out.toByteArray()))
     }
 
-    @Test fun rejectsTraversalProtectedRootsAndAbsoluteNames() {
-        for (name in listOf("../escape", "a/../../escape", "cache/file", "./code_cache/file", "lib/x")) {
+    @Test fun rejectsTraversalAndAbsoluteNames() {
+        for (name in listOf("../escape", "a/../../escape")) {
             assertThrows(name, IllegalArgumentException::class.java) {
                 ProfileTar.validate(ByteArrayInputStream(tar(entry(name))))
             }
@@ -71,8 +71,8 @@ class ProfileTarTest {
         }
     }
 
-    @Test fun rejectsLinksAndDeviceEntries() {
-        for (flag in listOf(TarConstants.LF_SYMLINK, TarConstants.LF_LINK, TarConstants.LF_CHR, TarConstants.LF_FIFO)) {
+    @Test fun rejectsEscapingHardlinksAndDevices() {
+        for (flag in listOf(TarConstants.LF_LINK, TarConstants.LF_CHR)) {
             val link = TarArchiveEntry("files/link", flag).apply { linkName = "../../outside" }
             assertThrows(IllegalArgumentException::class.java) {
                 ProfileTar.validate(ByteArrayInputStream(tar(link to byteArrayOf())))
@@ -90,12 +90,30 @@ class ProfileTarTest {
         }
     }
 
-    @Test fun rejectsSetIdAndBadChecksum() {
+    @Test fun stripsSetIdAndRejectsBadChecksum() {
         val setid = TarArchiveEntry("files/a").apply { mode = 0x9ED /* 04755 */ }
-        assertThrows(IllegalStateException::class.java) { ProfileTar.validate(ByteArrayInputStream(tar(setid to byteArrayOf()))) }
+        val out = ByteArrayOutputStream()
+        ProfileTar.normalize(ByteArrayInputStream(tar(setid to byteArrayOf())), out)
+        TarArchiveInputStream(ByteArrayInputStream(out.toByteArray())).use { assertEquals(0x1ED, it.nextEntry!!.mode) }
         val bad = tar(entry("files/a"))
         bad[0] = 'x'.code.toByte()
         assertThrows(IllegalStateException::class.java) { ProfileTar.validate(ByteArrayInputStream(bad)) }
+    }
+
+    @Test fun ordinaryArchivesKeepLinksAsLeavesAndSkipOnlyExcludedRoots() {
+        val link = TarArchiveEntry("files/link", TarConstants.LF_SYMLINK).apply { linkName = "/elsewhere" } to byteArrayOf()
+        val hard = TarArchiveEntry("copy", TarConstants.LF_LINK).apply { linkName = "./files/value" } to byteArrayOf()
+        val out = ByteArrayOutputStream()
+        ProfileTar.normalize(ByteArrayInputStream(tar(entry("./", ""), entry("files/value"), link, hard, entry("lib/x"))), out, setOf("lib"))
+        TarArchiveInputStream(ByteArrayInputStream(out.toByteArray())).use {
+            assertEquals("files/value", it.nextEntry!!.name)
+            assertEquals("/elsewhere", it.nextEntry!!.linkName)
+            assertTrue(it.nextEntry!!.isLink)
+            assertNull(it.nextEntry)
+        }
+        for (entries in listOf(arrayOf(link, entry("files/link/child")), arrayOf(entry("files/link/child"), link))) {
+            assertThrows(IllegalStateException::class.java) { ProfileTar.validate(ByteArrayInputStream(tar(*entries))) }
+        }
     }
 
     @Test fun rejectsEmptyAndTruncatedArchive() {

@@ -46,9 +46,9 @@ class PackageRefreshTest {
         AppInfoDao::class.java.classLoader, arrayOf(AppInfoDao::class.java)
     ) { _, method, args ->
         when (method.name) {
-            "update" -> {
+            "upsert" -> {
                 updates.addAll((args!![0] as Array<*>).map { it as AppInfo })
-                1
+                Unit
             }
             "getAllFlow" -> flowOf(emptyList<AppInfo>())
             else -> error("Unexpected DAO call: ${method.name}")

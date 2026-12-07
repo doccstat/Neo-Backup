@@ -50,7 +50,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,9 +65,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.machiav3lli.backup.DialogMode
 import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.R
+import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.dbs.entity.Schedule
 import com.machiav3lli.backup.data.entity.Package
@@ -135,8 +136,8 @@ fun AppPage(
         mutableStateOf(Pair(DialogMode.NONE, Schedule()))
     }
 
-    val state by viewModel.appState.collectAsState()
-    val snackbarText by viewModel.snackbarText.collectAsState("")
+    val state by viewModel.appState.collectAsStateWithLifecycle()
+    val snackbarText by viewModel.snackbarText.collectAsStateWithLifecycle("")
     val dismissNow by viewModel.dismissNow
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarVisible = snackbarText.isNotEmpty()
@@ -149,7 +150,11 @@ fun AppPage(
         viewModel.setApp(packageName)
     }
 
-    state.pkg?.let { pkg ->
+    // An exact package search can open an app installed only in another user, before its first backup.
+    val displayPackage = state.pkg?.takeIf { it.packageName == packageName } ?: remember(packageName) {
+        Package(AppInfo(packageName, packageName, null, 0, currentProfile, null, isSystem = false, permissions = emptyList()))
+    }
+    displayPackage.let { pkg ->
         traceCompose {
             "AppPage ${pkg.packageName} ${
                 TraceUtils.formatBackups(
@@ -213,7 +218,7 @@ fun AppPage(
                             onDismiss()
                         }
                     }
-                    AnimatedVisibility(visible = snackbarVisible) { // TODO move to MainPage
+                    AnimatedVisibility(visible = snackbarVisible) { // TODO move to MainActivity
                         Text(
                             text = snackbarText,
                             color = MaterialTheme.colorScheme.primary,
@@ -248,7 +253,7 @@ fun AppPage(
                 contentPadding = PaddingValues(8.dp)
             ) {
                 if (launchIntent != null) item {
-                    AnimatedVisibility(visible = launchIntent != null) {
+                    AnimatedVisibility(visible = true) {
                         IconTextButton(
                             icon = Phosphor.ArrowSquareOut,
                             description = stringResource(id = R.string.launch_app),
@@ -449,8 +454,8 @@ fun AppPage(
                 item(span = { GridItemSpan(columns) }) {
                     TitleText(textId = R.string.title_backup_management)
                 }
-                if (pkg.isInstalled || pkg.isSpecial) item(span = { GridItemSpan(2) }) {
-                    AnimatedVisibility(visible = pkg.isInstalled || pkg.isSpecial) {
+                if (pkg.isInstalled || pkg.isSpecial || profiles.targets.isNotEmpty()) item(span = { GridItemSpan(2) }) {
+                    AnimatedVisibility(visible = true) {
                         IconTextButton(
                             icon = Phosphor.ArchiveTray,
                             description = stringResource(id = R.string.backup),
@@ -496,12 +501,15 @@ fun AppPage(
                         if (pref_numBackupRevisions.value > 0) Text(
                             text = "(${
                                 stringResource(
-                                    id = R.string.backup_revisions_limit,
+                                    id = R.string.profile_revisions_limit,
                                     pref_numBackupRevisions.value
                                 )
                             })"
                         )
                     }
+                }
+                if (!pkg.isInstalled && !pkg.hasBackups && profiles.targets.isEmpty() && profiles.snapshots.isEmpty() && profiles.message.isBlank()) item(span = { GridItemSpan(columns) }) {
+                    Text(stringResource(R.string.profile_no_copy))
                 }
                 if (profiles.message.isNotBlank() || profiles.historyMessage.isNotBlank() || profiles.result.isNotBlank()) item(span = { GridItemSpan(columns) }) {
                     Text(listOf(profiles.message, profiles.historyMessage, profiles.result).filter { it.isNotBlank() }.joinToString("\n"),
@@ -510,7 +518,7 @@ fun AppPage(
                 items(profiles.snapshots, key = { "${it.target.key}/${it.id}" }, span = { GridItemSpan(columns) }) { snapshot ->
                     Card {
                         ListItem(
-                            headlineContent = { Text(stringResource(R.string.profile_backup_title,
+                            content = { Text(stringResource(R.string.profile_backup_title,
                                 snapshot.target.user.name, snapshot.target.user.id)) },
                             supportingContent = { Text("${snapshot.created}\n" +
                                 modesToString(context, snapshot.archives.map { it.kind.mode })) },
@@ -554,8 +562,8 @@ fun AppPage(
                         onShare = { item ->
                             BackupShareUtils.shareBackup(item, context)
                         },
-                        rewriteBackup = { backup, changedBackup ->
-                            viewModel.rewriteBackup(backup, changedBackup)
+                        rewriteBackup = { backup, transform ->
+                            viewModel.rewriteBackup(backup, transform)
                         }
                     )
                 }
@@ -580,6 +588,7 @@ fun AppPage(
                                 } else {
                                     BackupActionTask(
                                         pkg, mActivity, NeoApp.shellHandler!!, mode, otherProfiles,
+                                        profiles.targets.singleOrNull { it.user.id == currentProfile },
                                     ) { message ->
                                         viewModel.setSnackbarText(message)
                                         if (message.isEmpty()) viewModel.refreshProfiles()
@@ -596,16 +605,14 @@ fun AppPage(
                                 targets = profiles.targets,
                                 profileMessage = profiles.message,
                                 openDialogCustom = openDialog,
-                            ) { mode, target ->
-                                when {
-                                    obj is ProfileSnapshot -> viewModel.restoreProfile(requireNotNull(target), obj, ProfileData.fromMode(mode))
-                                    target != null -> viewModel.restoreLegacy(target, obj as Backup, ProfileData.fromMode(mode))
-                                    else -> {
-                                        // Keep the exact confirmed legacy backup; the batch worker chooses latest instead.
-                                        RestoreActionTask(pkg, mActivity, NeoApp.shellHandler!!, mode, obj as Backup) { message ->
-                                            viewModel.setSnackbarText(message)
-                                        }.execute()
-                                    }
+                            ) { mode, target, password ->
+                                if (obj is ProfileSnapshot) {
+                                    viewModel.restoreVault(pkg, requireNotNull(target), obj, ProfileData.fromMode(mode))
+                                } else {
+                                    // An index into newest-first history can change after confirmation.
+                                    RestoreActionTask(pkg, mActivity, NeoApp.shellHandler!!, mode, obj as Backup, password, target) {
+                                        viewModel.setSnackbarText(it)
+                                    }.execute()
                                 }
                             }
                         }
@@ -641,6 +648,7 @@ fun AppPage(
                                         Timber.w("UI Issue! Tried to delete backups for app without backups.")
                                         openDialog.value = false
                                     }
+                                    // TODO fix reactive removing of deleted backups of installed apps
                                     viewModel.deleteBackup(dialogProps.value.second as Backup)
                                 }
                             )
@@ -703,9 +711,9 @@ fun AppPage(
                                 onDismiss = { openDialog.value = false },
                                 primaryText = stringResource(id = R.string.dialogYes),
                                 primaryAction = {
-                                    //TODO hg42 force-stop, force-close, ... ? I think these are different ones, and I don't know which.
-                                    //TODO hg42 killBackgroundProcesses seems to be am kill
-                                    //TODO in api33 A13 there is am stop-app which doesn't kill alarms and
+                                    // force-stop, force-close, ... ? I think these are different ones, and I don't know which.
+                                    // killBackgroundProcesses seems to be am kill
+                                    // in api33 A13 there is am stop-app which doesn't kill alarms and
                                     runAsRoot("am stop-app --user $profileId ${pkg.packageName} || am force-stop --user $profileId ${pkg.packageName}")
                                 }
                             )
@@ -772,7 +780,7 @@ fun AppPage(
                                 initValue = backup.note,
                                 openDialogCustom = openDialog,
                             ) {
-                                viewModel.rewriteBackup(backup, backup.copy(note = it))
+                                viewModel.rewriteBackup(backup) { copy(note = it) }
                             }
                         }
 
@@ -780,7 +788,7 @@ fun AppPage(
                             ActionsDialogUI(
                                 titleText = pkg.packageLabel,
                                 messageText = stringResource(
-                                    id = R.string.enforce_backups_limit_description,
+                                    id = R.string.profile_enforce_revisions,
                                     pref_numBackupRevisions.value
                                 ),
                                 onDismiss = { openDialog.value = false },

@@ -19,6 +19,7 @@ package com.machiav3lli.backup.manager.handler
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import com.machiav3lli.backup.BACKUP_INSTANCE_PROPERTIES_INDIR
 import com.machiav3lli.backup.BACKUP_INSTANCE_REGEX_PATTERN
 import com.machiav3lli.backup.BACKUP_PACKAGE_FOLDER_REGEX_PATTERN
@@ -32,7 +33,7 @@ import com.machiav3lli.backup.R
 import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.dbs.entity.SpecialInfo
-import com.machiav3lli.backup.data.entity.Package.Companion.invalidateBackupCacheForPackage
+import com.machiav3lli.backup.data.entity.Package.Companion.invalidateCacheForPackage
 import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.data.preferences.traceBackupsScan
 import com.machiav3lli.backup.data.preferences.traceBackupsScanAll
@@ -43,9 +44,7 @@ import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentPro
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.runAsRoot
 import com.machiav3lli.backup.ui.pages.pref_backupSuspendApps
 import com.machiav3lli.backup.ui.pages.pref_createInvalidBackups
-import com.machiav3lli.backup.ui.pages.pref_earlyEmptyBackups
 import com.machiav3lli.backup.ui.pages.pref_lookForEmptyBackups
-import com.machiav3lli.backup.utils.FileUtils.ensureBackups
 import com.machiav3lli.backup.utils.ProfileRules
 import com.machiav3lli.backup.utils.SystemUtils.numCores
 import com.machiav3lli.backup.utils.TraceUtils
@@ -53,11 +52,9 @@ import com.machiav3lli.backup.utils.TraceUtils.beginNanoTimer
 import com.machiav3lli.backup.utils.TraceUtils.endNanoTimer
 import com.machiav3lli.backup.utils.TraceUtils.formatBackups
 import com.machiav3lli.backup.utils.TraceUtils.logNanoTiming
-import com.machiav3lli.backup.utils.getInstalledPackageInfosWithPermissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.java.KoinJavaComponent.get
@@ -95,7 +92,6 @@ fun checkThreadStats() {
 }
 
 val scanPool = when (1) {
-
     // force hang for recursive scanning
     0    -> Executors.newFixedThreadPool(1).asCoroutineDispatcher()
 
@@ -107,8 +103,6 @@ val scanPool = when (1) {
 
     // creates many threads (~65)
     else -> Dispatchers.IO
-
-    // TODO hg42 it's still not 100% clear, if queue based scanning prevents hanging
 }
 
 suspend fun scanBackups(
@@ -281,13 +275,10 @@ suspend fun scanBackups(
         }
     }
 
-    suspend fun handleDirectory(
-        file: StorageFile,
-        collector: FlowCollector<StorageFile>? = null,
-    ): Boolean {
+    suspend fun handleDirectory(file: StorageFile): Boolean {
         NeoApp.hitBusy()
 
-        // Profiles owns this namespace; never ingest, rename or clean it as legacy backups.
+        // The old profile vault is read separately; never rename or clean it.
         if (ProfileRules.isProfileStorageName(file.name)) return true
         var list = getDirectoryListing(file).filterNot { ProfileRules.isProfileStorageName(it.name) }
 
@@ -324,7 +315,7 @@ suspend fun scanBackups(
 
     fun indent(level: Int, mark: String) = ":::${"|:::".repeat(level)}i"
     fun traceLine(mark: String, level: Int, file: StorageFile, text: String) =
-        "${indent(level, mark)}${formatBackupFile(file)} ${text}"
+        "${indent(level, mark)}${formatBackupFile(file)} $text"
 
     suspend fun scanBackupInstance(
         file: StorageFile,
@@ -335,35 +326,29 @@ suspend fun scanBackups(
     ) {
         traceBackupsScanPackage { traceLine("i", level, file, "instance") }
 
-        if (file.isPropertyFile &&                                  // instance props
+        if (file.isPropertyFile &&
             !name.contains(regexSpecialFile)
         ) {
-            val props = file
             traceBackupsScanPackage {
                 traceLine(
                     ">",
                     level,
-                    props,
+                    file,
                     "++++++++++++++++++++ props ok"
                 )
             }
 
-            handleProps(props, path, name, onValidBackup)
+            handleProps(file, path, name, onValidBackup)
 
         } else {
 
-            if (!name.contains(regexSpecialFolder) &&
-                file.isDirectory                                    // instance dir
-            ) {
-
-                val dir = file
+            if (!name.contains(regexSpecialFolder) && file.isDirectory) {
                 // directories are filtered out for existing properties,
                 // so if it's an instance directory it's solo -> error
-                if (name.contains(regexPackageFolder)) {
-                    // in case of flatStructure there could be a backup.properties inside
-                    // TODO hg42 change so that this can be seen by the directory name
+                if (name.contains(regexBackupInstance)) {
+                    // Both nested and flat layouts can keep backup.properties inside the generation.
                     try {
-                        dir.findFile(BACKUP_INSTANCE_PROPERTIES_INDIR)  // indir props
+                        file.findFile(BACKUP_INSTANCE_PROPERTIES_INDIR)
                             ?.let { props ->
 
                                 traceBackupsScanPackage {
@@ -377,14 +362,14 @@ suspend fun scanBackups(
 
                                 handleProps(props, props.path, props.name, onValidBackup) {
                                     runCatching {
-                                        dir.name?.let { name ->
+                                        file.name?.let { name ->
                                             if (!name.contains(
                                                     regexSpecialFolder
                                                 )
                                             ) {
                                                 handleInvalidProps(
-                                                    dir = dir, file = props,
-                                                    packageName = if (packageName.isEmpty()) null else packageName
+                                                    dir = file, file = props,
+                                                    packageName = packageName.ifEmpty { null }
                                                 )
                                             }
                                         }
@@ -392,15 +377,15 @@ suspend fun scanBackups(
                                 }
                             } ?: run {
 
-                            handleInvalidProps(dir = dir)
+                            handleInvalidProps(dir = file)
                         }
                     } catch (_: Throwable) {
-                        handleInvalidProps(dir = dir)
+                        handleInvalidProps(dir = file)
                     }
 
                 } else {
 
-                    handleInvalidProps(dir = dir)
+                    handleInvalidProps(dir = file)
 
                 }
             }
@@ -440,17 +425,12 @@ suspend fun scanBackups(
                     )
                 }
 
-            if (path.contains(packageName)) {                           // package matches, empty matches all
-
+            if (path.contains(packageName)) {
                 if (name.contains(regexBackupInstance)) {                   // instance ...
-
                     scanBackupInstance(file, path, name, level, onValidBackup)
-
-                } else {                                                    // no instance
-
-                    if (file.isPropertyFile &&
-                        !name.contains(regexSpecialFile)                        // non-instance props (wtf is that? probably a saved file)
-                    ) {
+                } else {
+                    // non-instance props (wtf is that? probably a saved file)
+                    if (file.isPropertyFile && !name.contains(regexSpecialFile)) {
                         traceBackupsScanPackage {
                             traceLine(
                                 ">",
@@ -461,10 +441,9 @@ suspend fun scanBackups(
                         }
 
                         handleProps(file, path, name, onValidBackup)
-
                     } else {
-                        if (file.isDirectory) {                                 // non-instance-directory
-                            val dir = file
+                        // non-instance-directory
+                        if (file.isDirectory) {
                             traceBackupsScanPackage {
                                 traceLine(
                                     "/",
@@ -474,22 +453,15 @@ suspend fun scanBackups(
                                 )
                             }
 
-                            if (handleDirectory(dir).not()) {
+                            if (!handleDirectory(file)) {
                                 // renameDamagedToERROR(dir, "empty-folder")
                             }
                         }
                     }
                 }
             }
-
-            // else
-            //                                                          // single scan and non matching package -> ignored
-
         } else {                                                    // no package and no instance
-
-            if (!name.contains(regexSpecialFolder) &&
-                file.isDirectory                                        // no package or instance folder
-            ) {
+            if (!name.contains(regexSpecialFolder) && file.isDirectory) {       // no package or instance folder
                 val dir = file
                 if (forceTrace)
                     traceBackupsScanPackage {
@@ -501,10 +473,9 @@ suspend fun scanBackups(
                         )
                     }
 
-                if (handleDirectory(dir).not()) {
+                if (!handleDirectory(dir)) {
                     // renameDamagedToERROR(dir, "empty-folder")
                 }
-
             }
         }
 
@@ -564,129 +535,118 @@ suspend fun scanBackups(
     directoryCache.clear()
 }
 
-fun Context.findBackups(
-    packageName: String = "",
-    damagedOp: DamagedOp? = null,
-    forceTrace: Boolean = false,
-): Map<String, Set<Backup>> {
-    val packagesRepo = get<PackageRepository>(PackageRepository::class.java)
-
-    val backupsMap = ConcurrentHashMap<String, MutableSet<Backup>>()
-
-    var installedNames: List<String>
-
+fun findBackupsAll(forceTrace: Boolean = false): Map<String, Set<Backup>> {
+    NeoApp.beginBusy("findBackups")
     try {
-        if (packageName.isEmpty()) {
+        clearThreadStats()
 
-            NeoApp.beginBusy("findBackups")
+        val backupsMap = scanBackupsInternal(
+            packageName = "",
+            damagedOp = null,
+            forceTrace = forceTrace,
+        )
 
-            // preset installed packages with empty backups lists
-            // this prevents scanning them again when a package needs it's backups later
-            // doing it here also avoids setting all packages to empty lists when findbackups fails
-            // so there is a chance that scanning for backups of a single package will work later
+        traceBackupsScan { "*** --------------------> findBackups: packages: ${backupsMap.keys.size} backups: ${backupsMap.values.flatten().size}" }
 
-            //val installedPackages = getInstalledPackageList()   // would scan for backups
-            // so do the same without creating a Package for each
-            val installedPackages = packageManager.getInstalledPackageInfosWithPermissions()
-            val specialInfos =
-                SpecialInfo.getSpecialInfos(this@findBackups)  //TODO hg42 these probably scan for backups
-            installedNames =
-                installedPackages.map { it.packageName } + specialInfos.map { it.packageName }
-
-            if (pref_earlyEmptyBackups.value)
-                packagesRepo.deleteBackupsOf(installedNames)
-
-            clearThreadStats()
-        }
-
-        invalidateBackupCacheForPackage(packageName)
-
-        val backupRoot = NeoApp.backupRoot
-
-        //val count = AtomicInteger(0)
-        //------------------------------------------------------------------------------ scan
-        runBlocking {
-            backupRoot?.let {
-                scanBackups(
-                    directory = it,
-                    packageName = packageName,
-                    backupRoot = it,
-                    damagedOp = damagedOp,
-                    forceTrace = forceTrace,
-                    onValidBackup = { props ->
-                        //count.getAndIncrement()
-                        Backup.createFrom(props)
-                            ?.let { backup ->
-                                //traceDebug { "put ${backup.packageName}/${backup.backupDate}" }
-                                backupsMap.getOrPut(backup.packageName) { mutableSetOf() }
-                                    .add(backup)
-                            }
-                    },
-                    onInvalidBackup = { dir: StorageFile, props: StorageFile?, packageName: String?, why: String? ->
-                        //count.getAndIncrement()
-                        if (pref_createInvalidBackups.value) {
-                            Backup.createInvalidFrom(dir, props, packageName, why)
-                                ?.let { backup ->
-                                    //traceDebug { "put ${backup.packageName}/${backup.backupDate}" }
-                                    backupsMap.getOrPut(backup.packageName) { mutableSetOf() }
-                                        .add(backup)
-                                }
-                        }
-                    }
-                )
-            }
-        }
-        //traceDebug { "-----------------------------------------> backups: $count" }
-
-        if (packageName.isEmpty()) {
-
-            traceBackupsScan { "*** --------------------> findBackups: packages: ${backupsMap.keys.size} backups: ${backupsMap.values.flatten().size}" }
-
-            packagesRepo.replaceAllBackups(backupsMap.values.flatten())
-
-            // preset installed packages that don't have backups with empty backups lists
-            //NeoApp.emptyBackupsForMissingPackages(installedNames)
-
-        } else {
-            if (NeoApp.startup)
-                traceBackupsScan {
-                    "<$packageName> single scan (DURING STARTUP!!!) ${
-                        formatBackups(
-                            backupsMap[packageName] ?: listOf()
-                        )
-                    }"
-                }
-            else
-                traceBackupsScan { "<$packageName> single scan ${formatBackups(backupsMap[packageName] ?: listOf())}" }
-        }
-
-    } catch (e: Throwable) {
-        logException(e, backTrace = true)
+        return backupsMap
     } finally {
-        if (packageName.isEmpty()) {
+        val time = NeoApp.endBusy("findBackups")
+        NeoApp.addInfoLogText("findBackups: ${"%.3f".format(time / 1E9)} sec")
 
-            val time = NeoApp.endBusy("findBackups")
-            NeoApp.addInfoLogText("findBackups: ${"%.3f".format(time / 1E9)} sec")
-
-            if (traceTiming.pref.value) {
-                logNanoTiming("scanBackups.", "scanBackups")
-                traceTiming { "threads max: ${maxThreads.get()}" }
-                val threads =
-                    synchronized(usedThreadsByName) { usedThreadsByName }.toMap()
-                traceTiming { "threads used: (${threads.size})${threads.values}" }
-            }
+        if (traceTiming.pref.value) {
+            logNanoTiming("scanBackups.", "scanBackups")
+            traceTiming { "threads max: ${maxThreads.get()}" }
+            val threads =
+                synchronized(usedThreadsByName) { usedThreadsByName }.toMap()
+            traceTiming { "threads used: (${threads.size})${threads.values}" }
         }
     }
+}
+
+fun findBackupsPackage(
+    packageName: String,
+    forceTrace: Boolean = false,
+): Map<String, Set<Backup>> {
+    val backupsMap = scanBackupsInternal(
+        packageName = packageName,
+        damagedOp = null,
+        forceTrace = forceTrace,
+    )
+
+    if (NeoApp.startup)
+        traceBackupsScan {
+            "<$packageName> single scan (DURING STARTUP!!!) ${
+                formatBackups(
+                    backupsMap[packageName] ?: listOf()
+                )
+            }"
+        }
+    else
+        traceBackupsScan { "<$packageName> single scan ${formatBackups(backupsMap[packageName] ?: listOf())}" }
+
     return backupsMap
 }
 
-suspend fun Context.updateAppTables() {
+fun Context.findBackupsAndClean(
+    damagedOp: DamagedOp,
+    forceTrace: Boolean = false,
+): Map<String, Set<Backup>> =
+    runCatching {
+        invalidateCacheForPackage()
+        scanBackupsInternal(
+            packageName = "",
+            damagedOp = damagedOp,
+            forceTrace = forceTrace,
+        )
+    }.onFailure {
+        logException(it, backTrace = true)
+    }.getOrDefault(emptyMap())
+
+private fun scanBackupsInternal(
+    packageName: String,
+    damagedOp: DamagedOp?,
+    forceTrace: Boolean,
+): Map<String, Set<Backup>> {
+    val backupsMap = ConcurrentHashMap<String, MutableSet<Backup>>()
+    val backupRoot = NeoApp.backupRoot ?: return emptyMap()
+
+    runBlocking {
+        scanBackups(
+            directory = backupRoot,
+            packageName = packageName,
+            backupRoot = backupRoot,
+            damagedOp = damagedOp,
+            forceTrace = forceTrace,
+            onValidBackup = { props ->
+                Backup.createFrom(props)
+                    ?.let { backup ->
+                        backupsMap.computeIfAbsent(backup.packageName) { ConcurrentHashMap.newKeySet() }.add(backup)
+                    }
+            },
+            onInvalidBackup = { dir: StorageFile, props: StorageFile?, pkg: String?, why: String? ->
+                if (pref_createInvalidBackups.value) {
+                    Backup.createInvalidFrom(dir, props, pkg, why)
+                        ?.let { backup ->
+                            backupsMap.computeIfAbsent(backup.packageName) { ConcurrentHashMap.newKeySet() }.add(backup)
+                        }
+                }
+            }
+        )
+    }
+
+    return backupsMap
+}
+
+suspend fun Context.updateAppTables(
+    backupsMap: Map<String, Set<Backup>>,
+    installedPackageInfos: List<PackageInfo>,
+    specialInfos: List<SpecialInfo>,
+) {
     val packagesRepo = get<PackageRepository>(PackageRepository::class.java)
 
     try {
         NeoApp.beginBusy("updateAppTables")
 
-        val installedPackageInfos = packageManager.getInstalledPackageInfosWithPermissions()
         val installedNames = installedPackageInfos.map { it.packageName }.toSet()
 
         try {
@@ -716,10 +676,6 @@ suspend fun Context.updateAppTables() {
             endNanoTimer("unsuspend")
         }
 
-        ensureBackups()
-        val backupsMap = packagesRepo.getBackupsMap()
-
-        val specialInfos = SpecialInfo.getSpecialInfos(this)
         val specialNames = specialInfos.map { it.packageName }.toSet()
 
         val uninstalledPackagesWithBackup =
@@ -728,7 +684,7 @@ suspend fun Context.updateAppTables() {
 
                 (backupsMap.keys - installedNames - specialNames)
                     .mapNotNull {
-                        backupsMap[it]?.maxByOrNull { it.backupDate }?.toAppInfo()
+                        backupsMap[it]?.maxByOrNull { bkp -> bkp.backupDate }?.toAppInfo()
                     }
             } catch (e: Throwable) {
                 logException(e, backTrace = true)
@@ -754,10 +710,7 @@ suspend fun Context.updateAppTables() {
         try {
             beginNanoTimer("dbUpdate")
 
-            packagesRepo.apply {
-                replaceAllBackups(backupsMap.values.flatten())
-                replaceAppInfos(*appInfoList.toTypedArray())
-            }
+            packagesRepo.replaceAppInfos(*appInfoList.toTypedArray())
         } catch (e: Throwable) {
             logException(e, backTrace = true)
         } finally {

@@ -16,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import com.machiav3lli.backup.NeoApp
@@ -28,27 +27,24 @@ import com.machiav3lli.backup.data.entity.Pref
 import com.machiav3lli.backup.data.entity.StorageFile
 import com.machiav3lli.backup.data.entity.StringPref
 import com.machiav3lli.backup.data.entity.SuCommandPref
+import com.machiav3lli.backup.data.preferences.NeoPrefs
+import com.machiav3lli.backup.data.preferences.PrefBoolean
 import com.machiav3lli.backup.data.preferences.traceDebug
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.findSuCommand
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.isLikeRoot
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.suCommand
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.validateSuCommand
+import com.machiav3lli.backup.ui.compose.component.NeoPrefsGroup
 import com.machiav3lli.backup.ui.compose.component.PrefsExpandableGroupHeader
-import com.machiav3lli.backup.ui.compose.component.PrefsGroup
 import com.machiav3lli.backup.ui.compose.component.PrefsGroupCollapsed
 import com.machiav3lli.backup.ui.compose.icons.Phosphor
-import com.machiav3lli.backup.ui.compose.icons.phosphor.AndroidLogo
-import com.machiav3lli.backup.ui.compose.icons.phosphor.AsteriskSimple
-import com.machiav3lli.backup.ui.compose.icons.phosphor.Clock
-import com.machiav3lli.backup.ui.compose.icons.phosphor.ClockCounterClockwise
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Hash
-import com.machiav3lli.backup.ui.compose.icons.phosphor.ShieldStar
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Warning
 import com.machiav3lli.backup.utils.SystemUtils.numCores
 import com.machiav3lli.backup.utils.extensions.Android
-import com.machiav3lli.backup.utils.scheduleAlarmsOnce
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import org.koin.java.KoinJavaComponent.get
 
 @Composable
 fun DevPrefGroups() {
@@ -80,10 +76,15 @@ fun DevPrefGroups() {
 
 @Composable
 fun AdvancedPrefsPage() {
-    val context = LocalContext.current
     val (expanded, expand) = remember { mutableStateOf(false) }
 
-    val prefs = Pref.prefGroups["adv"]?.toPersistentList() ?: persistentListOf()
+    val prefs = persistentListOf(
+        pref_enableSpecialBackups,
+        pref_disableVerification,
+        pref_giveAllPermissions,
+        pref_allowDowngrade,
+        pref_useExactAlarm,
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -91,9 +92,7 @@ fun AdvancedPrefsPage() {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            PrefsGroup(prefs = prefs) { pref ->
-                // TODO do things
-            }
+            NeoPrefsGroup(prefs = prefs)
         }
         item {
             PrefsExpandableGroupHeader(
@@ -122,6 +121,15 @@ val debug = if (!NeoApp.isRelease)
 else
     "debug"
 
+
+private val neoPrefs: NeoPrefs by lazy { get(NeoPrefs::class.java) }
+
+val pref_enableSpecialBackups: PrefBoolean get() = neoPrefs.enableSpecialBackups
+val pref_disableVerification: PrefBoolean get() = neoPrefs.disableVerification
+val pref_giveAllPermissions: PrefBoolean get() = neoPrefs.giveAllPermissions
+val pref_allowDowngrade: PrefBoolean get() = neoPrefs.allowDowngrade
+val pref_useExactAlarm: PrefBoolean get() = neoPrefs.useExactAlarm
+
 // TODO move some of the dev prefs to advanced/service
 //---------------------------------------- developer settings - advanced users
 
@@ -142,7 +150,7 @@ val pref_suCommand = SuCommandPref(
             if (pref.value == suCommand)
                 Color.Green
             else
-                Color.Green.copy(alpha = 0.5f)      //TODO hg42 because here is not @Ccomposable
+                Color.Green.copy(alpha = 0.5f)
         } else {
             Color.Red
         }
@@ -177,7 +185,7 @@ val pref_libsuUseRootShell = BooleanPref(
 val pref_libsuTimeout = IntPref(
     key = "dev-adv.libsuTimeout",
     summary = "[seconds] timeout for libsu commands (does not affect the tar commands)",
-    entries = ((10..90 step 10) + (100..300 step 50)).toList(),
+    entries = (10..90 step 10) + (100..300 step 50),
     defaultValue = 60
 )
 
@@ -299,12 +307,6 @@ val pref_cacheFileLists = BooleanPref(
 
 //---------------------------------------- developer settings - implementation alternatives
 
-val pref_paranoidBackupLists = BooleanPref(
-    key = "dev-alt.paranoidBackupLists",
-    summary = "verify file system after adding or deleting backups (slower, especially remote)",
-    defaultValue = false
-)
-
 val pref_paranoidHousekeeping = BooleanPref(
     key = "dev-alt.paranoidHousekeeping",
     summary = "verify file system before housekeeping (slower, especially remote)",
@@ -370,7 +372,7 @@ val pref_flatStructure = BooleanPref(
 )
 
 val pref_propertiesInDir = BooleanPref(
-    key = "$debug-alt.propertiesInDir",         //TODO hg42 currently not working in scanner (hmm, I think it works now)
+    key = "$debug-alt.propertiesInDir",
     summary = "store the properties inside the backup directory",
     defaultValue = false
 )
@@ -385,12 +387,6 @@ val pref_useWorkManagerForSingleManualJob = BooleanPref(
     key = "dev-alt.useWorkManagerForSingleManualJob",
     summary = "also queue single manual jobs from app sheet (note they are added at the end of the queue for now)",
     defaultValue = false
-)
-
-val pref_useForegroundInService = BooleanPref(
-    key = "dev-alt.useForegroundInService",
-    summary = "use foreground notification in service",
-    defaultValue = true
 )
 
 val pref_useForegroundInJob = BooleanPref(
@@ -474,48 +470,6 @@ val pref_forceCrash = LaunchPref(
 
 //---------------------------------------- advanced preferences
 
-val pref_enableSpecialBackups = BooleanPref(
-    key = "adv.enableSpecialBackups",
-    titleId = R.string.prefs_enablespecial,
-    summaryId = R.string.prefs_enablespecial_summary,
-    icon = Phosphor.AsteriskSimple,
-    defaultValue = false,
-    onChanged = { NeoApp.main?.enableSpecials((it as BooleanPref).value) }
-)
-
-val pref_disableVerification = BooleanPref(
-    key = "adv.disableVerification",
-    titleId = R.string.prefs_disableverification,
-    summaryId = R.string.prefs_disableverification_summary,
-    icon = Phosphor.AndroidLogo,
-    defaultValue = true
-)
-
-val pref_giveAllPermissions = BooleanPref(
-    key = "adv.giveAllPermissions",
-    titleId = R.string.prefs_restoreallpermissions,
-    summaryId = R.string.prefs_restoreallpermissions_summary,
-    icon = Phosphor.ShieldStar,
-    defaultValue = false
-)
-
-val pref_allowDowngrade = BooleanPref(
-    key = "adv.allowDowngrade",
-    titleId = R.string.prefs_allowdowngrade,
-    summaryId = R.string.prefs_allowdowngrade_summary,
-    icon = Phosphor.ClockCounterClockwise,
-    defaultValue = false
-)
-
-val pref_useExactAlarm = BooleanPref(
-    key = "adv.useExactAlarm",
-    titleId = R.string.prefs_useexactalarm_title,
-    summaryId = R.string.prefs_useexactalarm_summary,
-    icon = Phosphor.Clock,
-    defaultValue = true,
-    onChanged = { scheduleAlarmsOnce(NeoApp.context) }
-)
-
 //---------------------------------------- values that should persist for internal purposes (no UI)
 
 val persist_pageOnboarded = IntPref(
@@ -549,8 +503,7 @@ val pref_ignoreKeepAndroidOpenNotice = BooleanPref(
 //----------------------------------------
 
 fun publicPreferences(persist: Boolean = false) =
-    Pref.prefGroups.flatMap {
-        val (group, prefs) = it
+    Pref.prefGroups.values.flatMap { prefs ->
         prefs.mapNotNull { pref ->
             if (pref.private ||
                 pref is LaunchPref ||

@@ -19,17 +19,18 @@ package com.machiav3lli.backup.manager.actions
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.machiav3lli.backup.data.entity.Package
+import com.machiav3lli.backup.data.plugins.InternalRegexPlugin.Companion.findRegex
+import com.machiav3lli.backup.data.plugins.InternalShellScriptPlugin
 import com.machiav3lli.backup.manager.handler.LogsHandler
 import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
 import com.machiav3lli.backup.manager.handler.ShellHandler
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.runAsRoot
 import com.machiav3lli.backup.manager.handler.ShellHandler.Companion.utilBoxQ
 import com.machiav3lli.backup.manager.handler.ShellHandler.ShellCommandFailedException
-import com.machiav3lli.backup.data.plugins.InternalRegexPlugin.Companion.findRegex
-import com.machiav3lli.backup.data.plugins.InternalShellScriptPlugin
+import com.machiav3lli.backup.manager.tasks.AppActionWork
 import com.machiav3lli.backup.ui.pages.pref_backupSuspendApps
 import com.machiav3lli.backup.ui.pages.pref_restoreKillApps
-import com.machiav3lli.backup.manager.tasks.AppActionWork
 import com.machiav3lli.backup.utils.AndroidProfile
 import com.machiav3lli.backup.utils.ProcessIds
 import com.machiav3lli.backup.utils.SystemUtils
@@ -78,53 +79,58 @@ abstract class BaseAppAction protected constructor(
 
     private fun pauseOptions(wh: String) =
         when (wh) {
-            "pre-backup"  -> listOfNotNull(
+            "pre-backup"   -> listOfNotNull(
                 if (pref_backupSuspendApps.value) "--suspend" else null,
             )
+
             "post-backup"  -> listOfNotNull(
                 if (pref_backupSuspendApps.value) "--suspend" else null,
             )
 
-            "pre-restore" -> listOfNotNull(
+            "pre-restore"  -> listOfNotNull(
                 if (pref_restoreKillApps.value) "--kill" else null
             )
+
             "post-restore" -> listOfNotNull(
             )
 
-            else      -> listOf()
+            else           -> listOf()
 
         }.joinToString(" ")
 
-    enum class When { pre, post }
+    enum class When { PRE, POST }
 
-    open fun pauseApp(type: String, wh: When, packageName: String) {
+    open fun pauseApp(type: String, wh: When, app: Package) {
+        val packageName = app.packageName
         if (packageName.matches(doNotStop)) return // will stop most activity, needs a good blacklist
         try {
 
-            val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
-            val appuid = applicationInfo.uid
-            val profileId = currentProfile
+            val target = app.profileTarget
+            val appuid = target?.uid ?: context.packageManager.getApplicationInfo(packageName, 0).uid
+            val profileId = target?.user?.id ?: currentProfile
             if (!AndroidProfile.isAppUidInProfile(appuid, profileId)) {
                 Timber.w("$type $packageName: ignore system or foreign-profile UID $appuid (profile $profileId)")
                 return
             }
             val script = InternalShellScriptPlugin.findScript("pause").toString()
 
-            val options = pauseOptions("$wh-$type")
+            val command = "${wh.name.lowercase()}-$type"
+            val options = pauseOptions(command)
 
             var stoppedPids: List<String>? = null     // pids
-            if (wh == When.post) {
+            if (wh == When.POST) {
                 stoppedPids = preprocessResults["$type:$packageName:$profileId"]
                 Timber.w("pids: ${stoppedPids?.joinToString(" ")}")
             }
             val params = ProcessIds.arguments(stoppedPids)
 
-            val cmd = "sh $script $wh-$type $profileId $utilBoxQ $options $packageName $appuid$params"
+            val cmd =
+                "sh ${ShellHandler.quote(script)} $command $profileId $utilBoxQ $options $packageName $appuid$params"
             traceBold { "$type $packageName: $cmd" }
 
             val shellResult = runAsRoot(cmd)
 
-            if (wh == When.pre) {
+            if (wh == When.PRE) {
                 // save the stopped pids
                 preprocessResults["$type:$packageName:$profileId"] =
                     shellResult.out.asSequence()
@@ -138,11 +144,11 @@ abstract class BaseAppAction protected constructor(
                     }"
                 )
             }
-            if (wh == When.post) {
+            if (wh == When.POST) {
                 preprocessResults.remove("$type:$packageName:$profileId")
             }
 
-        } catch (e: PackageManager.NameNotFoundException) {
+        } catch (_: PackageManager.NameNotFoundException) {
             Timber.i("$type $packageName: cannot ${wh}-process: package does not exist")
         } catch (e: ShellCommandFailedException) {
             Timber.i("$type $packageName: cannot ${wh}-process: ${e.shellResult.err.joinToString(" ")}")
@@ -176,14 +182,14 @@ abstract class BaseAppAction protected constructor(
             Timber.i("doNotStop = $doNotStop")
         }
 
-        private val preprocessResults = mutableMapOf<String, List<String>>()
+        private val preprocessResults = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
         fun extractErrorMessage(shellResult: Shell.Result): String {
             // if stderr does not say anything, try stdout
             val err = if (shellResult.err.isEmpty()) shellResult.out else shellResult.err
             return if (err.isEmpty()) {
                 "Unknown Error"
-            } else err[err.size - 1]
+            } else err[err.lastIndex]
         }
 
         fun isSuspended(packageName: String): Boolean {

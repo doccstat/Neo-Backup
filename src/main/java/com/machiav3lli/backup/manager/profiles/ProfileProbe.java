@@ -52,6 +52,7 @@ public final class ProfileProbe {
 
     private static Object packageCall(Object pm, String name, int userId, String pkg) throws Exception {
         long flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        flags |= PackageManager.GET_PERMISSIONS;
         Class<?> flagType = Build.VERSION.SDK_INT >= 33 ? long.class : int.class;
         Object flagValue;
         if (flagType == long.class) flagValue = Long.valueOf(flags);
@@ -106,6 +107,14 @@ public final class ProfileProbe {
             signers.put(hex.toString());
         }
         result.put("signers", signers);
+        JSONArray permissions = new JSONArray();
+        if (pi.requestedPermissions != null && pi.requestedPermissionsFlags != null) {
+            for (int i = 0; i < pi.requestedPermissions.length; i++) {
+                if ((pi.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0)
+                    permissions.put(pi.requestedPermissions[i]);
+            }
+        }
+        result.put("permissions", permissions);
         return result;
     }
 

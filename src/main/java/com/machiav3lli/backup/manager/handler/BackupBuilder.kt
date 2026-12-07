@@ -18,6 +18,7 @@
 package com.machiav3lli.backup.manager.handler
 
 import com.machiav3lli.backup.BACKUP_INSTANCE_PROPERTIES_INDIR
+import com.machiav3lli.backup.PROP_NAME
 import com.machiav3lli.backup.backupInstanceDir
 import com.machiav3lli.backup.backupInstanceDirFlat
 import com.machiav3lli.backup.backupInstanceProps
@@ -40,7 +41,17 @@ class BackupBuilder(
     private val packageInfo: PackageInfo,
     backupRoot: StorageFile,
 ) {
-    private val backupDate: LocalDateTime = LocalDateTime.now()
+    private fun directoryName(date: LocalDateTime): String {
+        val stamp = BACKUP_DATE_TIME_FORMATTER.format(date)
+        return if (pref_flatStructure.value) backupInstanceDirFlat(packageInfo, stamp)
+        else backupInstanceDir(packageInfo, stamp)
+    }
+
+    // Per-package operations are serialized. Never reuse a millisecond name, even after a clock reset.
+    private val backupDate = generateSequence(LocalDateTime.now()) { it.plusNanos(1_000_000) }.first {
+        val name = directoryName(it)
+        backupRoot.findFile(name) == null && backupRoot.findFile("$name.$PROP_NAME") == null
+    }
     private var iv = byteArrayOf()
     private var hasApk = false
     private var hasAppData = false
@@ -52,24 +63,8 @@ class BackupBuilder(
     private var cipherType: String? = null
     private val cpuArch: String = Android.mainPlatform
     private var size: Long = 0L
-    val backupDir = ensureBackupPath(backupRoot)
+    val backupDir = backupRoot.ensureDirectory(directoryName(backupDate))
     val backupPropsFile = getPropsFile(backupRoot)
-
-    private fun ensureBackupPath(backupRoot: StorageFile): StorageFile {
-
-        val dateTimeStr = BACKUP_DATE_TIME_FORMATTER.format(backupDate)
-
-        if (pref_flatStructure.value)
-            return backupRoot
-                .ensureDirectory(
-                    backupInstanceDirFlat(packageInfo, dateTimeStr)
-                )
-        else
-            return backupRoot
-                .ensureDirectory(
-                    backupInstanceDir(packageInfo, dateTimeStr)
-                )
-    }
 
     private fun getPropsFile(backupRoot: StorageFile): UndeterminedStorageFile {
 

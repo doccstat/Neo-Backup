@@ -17,7 +17,10 @@
  */
 package com.machiav3lli.backup.manager.tasks
 
+import com.machiav3lli.backup.NeoApp
 import com.machiav3lli.backup.data.dbs.entity.Backup
+import com.machiav3lli.backup.utils.ProfileTarget
+import kotlinx.coroutines.CancellationException
 import com.machiav3lli.backup.data.entity.ActionResult
 import com.machiav3lli.backup.data.entity.Package
 import com.machiav3lli.backup.manager.handler.BackupRestoreHelper
@@ -27,7 +30,9 @@ import com.machiav3lli.backup.utils.SystemUtils
 
 class RestoreActionTask(
     appInfo: Package, oAndBackupX: NeoActivity, shellHandler: ShellHandler, restoreMode: Int,
-    private val backup: Backup, setInfoBar: (String) -> Unit,
+    private val backup: Backup, private val password: String? = null,
+    private val destination: ProfileTarget? = null,
+    setInfoBar: (String) -> Unit,
 ) : BaseActionTask(
     appInfo, oAndBackupX, shellHandler, restoreMode,
     BackupRestoreHelper.ActionType.RESTORE, setInfoBar
@@ -42,10 +47,12 @@ class RestoreActionTask(
             ?: return ActionResult(app, null, "", false)
 
         publishProgress()
-        result = BackupRestoreHelper.restore(
-            mainActivityX, null, shellHandler,
-            app, mode, backup
-        )
+        NeoApp.wakelock(true)
+        try {
+            result = BackupRestoreHelper.restore(mainActivityX, null, shellHandler, app, mode, backup, password, destination)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { result = ActionResult(app, null, e.localizedMessage ?: e.toString(), false) }
+        finally { NeoApp.wakelock(false) }
         return result
     }
 }

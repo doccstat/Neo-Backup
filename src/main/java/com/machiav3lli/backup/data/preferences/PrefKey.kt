@@ -60,3 +60,51 @@ object UserPrefKey {
     val ALT_BLOCK_LAYOUT = booleanPreferencesKey("user.altBlockLayout")
     val OLD_BACKUPS = intPreferencesKey("user.oldBackups")
 }
+
+object ServicePrefKey {
+    val ENC = stringPreferencesKey("srv.enc")
+    val ENCRYPTION_MODE = intPreferencesKey("encryption.mode")
+    val ENCRYPTION_PASSWORD = stringPreferencesKey("encryption.password")
+    val PGP_KEY = stringPreferencesKey("encryption.pgpKey")
+    val PGP_PASSCODE = stringPreferencesKey("encryption.pgpPasscode")
+    val RESTORE_PERMISSIONS = booleanPreferencesKey("srv.restorePermissions")
+    val NUM_BACKUP_REVISIONS = intPreferencesKey("srv.numBackupRevisions")
+    val ENABLE_STORAGE_CHECK = booleanPreferencesKey("srv.enableStorageCheck")
+    val COMPRESSION_TYPE = stringPreferencesKey("srv.compressionType")
+    val COMPRESSION_LEVEL = intPreferencesKey("srv.compressionLevel")
+    val ENABLE_SESSION_INSTALLER = booleanPreferencesKey("srv.enableSessionInstaller")
+    val INSTALLATION_PACKAGE = stringPreferencesKey("srv.installationPackage")
+    val BACKUP_DEVICE_PROTECTED_DATA = booleanPreferencesKey("srv-bkp.backupDeviceProtectedData")
+    val BACKUP_EXTERNAL_DATA = booleanPreferencesKey("srv-bkp.backupExternalData")
+    val BACKUP_OBB_DATA = booleanPreferencesKey("srv-bkp.backupObbData")
+    val BACKUP_MEDIA_DATA = booleanPreferencesKey("srv-bkp.backupMediaData")
+    val BACKUP_NO_BACKUP_DATA = booleanPreferencesKey("srv-bkp.backupNoBackupData")
+    val BACKUP_CACHE = booleanPreferencesKey("srv-bkp.backupCache")
+    val RESTORE_DEVICE_PROTECTED_DATA = booleanPreferencesKey("srv-rst.restoreDeviceProtectedData")
+    val RESTORE_EXTERNAL_DATA = booleanPreferencesKey("srv-rst.restoreExternalData")
+    val RESTORE_OBB_DATA = booleanPreferencesKey("srv-rst.restoreObbData")
+    val RESTORE_MEDIA_DATA = booleanPreferencesKey("srv-rst.restoreMediaData")
+    val RESTORE_NO_BACKUP_DATA = booleanPreferencesKey("srv-rst.restoreNoBackupData")
+    val RESTORE_CACHE = booleanPreferencesKey("srv-rst.restoreCache")
+}
+
+object AdvancedPrefKey {
+    val ENABLE_SPECIAL_BACKUPS = booleanPreferencesKey("adv.enableSpecialBackups")
+    val DISABLE_VERIFICATION = booleanPreferencesKey("adv.disableVerification")
+    val GIVE_ALL_PERMISSIONS = booleanPreferencesKey("adv.giveAllPermissions")
+    val ALLOW_DOWNGRADE = booleanPreferencesKey("adv.allowDowngrade")
+    val USE_EXACT_ALARM = booleanPreferencesKey("adv.useExactAlarm")
+}
+
+object ToolPrefKey {
+    val BATCH_DELETE = stringPreferencesKey("tool.batchDelete")
+    val CLEANUP_BACKUP_DIR = stringPreferencesKey("tool.cleanupBackupDir")
+    val ENFORCE_BACKUPS_LIMIT = stringPreferencesKey("tool.enforceBackupsLimit")
+    val COPY_SELF_APK = stringPreferencesKey("tool.copySelfApk")
+    val SCHEDULES_EXPORT_IMPORT = stringPreferencesKey("tool.schedulesExportImport")
+    val SAVE_APPS_LIST = stringPreferencesKey("tool.saveAppsList")
+    val LOG_VIEWER = stringPreferencesKey("tool.logViewer")
+    val TERMINAL = stringPreferencesKey("tool.terminal")
+    val EXPORT_SETTINGS = stringPreferencesKey("tool.exportSettings")
+    val IMPORT_SETTINGS = stringPreferencesKey("tool.importSettings")
+}

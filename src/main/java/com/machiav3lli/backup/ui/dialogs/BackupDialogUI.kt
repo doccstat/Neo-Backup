@@ -23,16 +23,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.machiav3lli.backup.MODE_APK
 import com.machiav3lli.backup.MODE_DATA
-import com.machiav3lli.backup.MODE_DATA_DE
-import com.machiav3lli.backup.MODE_DATA_EXT
-import com.machiav3lli.backup.MODE_DATA_MEDIA
-import com.machiav3lli.backup.MODE_DATA_OBB
 import com.machiav3lli.backup.MODE_UNSET
 import com.machiav3lli.backup.R
 import com.machiav3lli.backup.batchModesSequence
 import com.machiav3lli.backup.data.dbs.entity.AppInfo
 import com.machiav3lli.backup.data.entity.Package
-import com.machiav3lli.backup.utils.ProfileData
+import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
 import com.machiav3lli.backup.utils.ProfileTarget
 import com.machiav3lli.backup.utils.backupModeIfActive
 import com.machiav3lli.backup.utils.modeToString
@@ -48,52 +44,35 @@ fun BackupDialogUI(
     onAction: (mode: Int, profiles: Map<ProfileTarget, Int>) -> Unit,
 ) {
     val context = LocalContext.current
-
-    val modePairs = mutableMapOf<Int, String>()
-    val possibleModes = batchModesSequence.toMutableList()
-
-    val selectedMode = mutableSetOf<Int>()
-
-    val pi = appPackage.packageInfo
-    val showApkBtn = pi is AppInfo && pi.apkDir?.isNotEmpty() == true
-    if (showApkBtn) {
-        modePairs[MODE_APK] = stringResource(R.string.radio_apk)
-    } else {
-        possibleModes.remove(MODE_APK)
+    val info = appPackage.packageInfo
+    val currentModes = batchModesSequence.filter { mode ->
+        when {
+            appPackage.isSpecial -> mode == MODE_DATA
+            mode == MODE_APK -> info is AppInfo && !info.apkDir.isNullOrEmpty()
+            else -> true
+        }
     }
-    modePairs[MODE_DATA] = stringResource(R.string.radio_data)
-    if (appPackage.isSpecial) {
-        possibleModes.remove(MODE_DATA_DE)
-        possibleModes.remove(MODE_DATA_EXT)
-        possibleModes.remove(MODE_DATA_OBB)
-        possibleModes.remove(MODE_DATA_MEDIA)
-    } else {
-        modePairs[MODE_DATA_DE] = stringResource(R.string.radio_deviceprotecteddata)
-        modePairs[MODE_DATA_EXT] = stringResource(R.string.radio_externaldata)
-        modePairs[MODE_DATA_OBB] = stringResource(R.string.radio_obbdata)
-        modePairs[MODE_DATA_MEDIA] = stringResource(R.string.radio_mediadata)
-    }
+    val previous = appPackage.backupsNewestFirst.firstOrNull { it.profileId == currentProfile }
+    val selectedMode = currentModes.filter { mode -> backupModeIfActive(mode) == mode &&
+        (if (mode == MODE_DATA) previous?.hasAppData else previous?.hasMode(mode)) != false }
 
-    possibleModes.forEach { mode -> // TODO reusing mode of last backup?
-        val activeMode = backupModeIfActive(mode)
-        selectedMode.add(
-            if (appPackage.latestBackup?.hasMode(mode) != false)
-                activeMode
-            else MODE_UNSET
-        )
-    }
-
-    val entries = modePairs.mapKeys { (mode, _) -> Pair<ProfileTarget?, Int>(null, mode) }.toMutableMap()
-    otherProfiles.forEach { target ->
-        ProfileData.entries.forEach { kind ->
-            entries[target to kind.mode] = stringResource(R.string.profile_backup_option,
-                modeToString(context, kind.mode), target.user.name, target.user.id)
+    val entries = buildMap<Pair<ProfileTarget?, Int>, String> {
+        if (appPackage.isInstalled) currentModes.forEach { mode ->
+            val label = modeToString(context, mode)
+            put(null to mode, if (otherProfiles.isEmpty()) label else stringResource(R.string.profile_backup_option,
+                label, stringResource(R.string.profile_current), currentProfile))
+        }
+        otherProfiles.forEach { target ->
+            batchModesSequence.forEach { mode ->
+                put(target to mode, stringResource(R.string.profile_backup_option,
+                    modeToString(context, mode), target.user.name, target.user.id))
+            }
         }
     }
     MultiSelectionDialogUI(
         titleText = appPackage.packageLabel,
         entryMap = entries.toPersistentMap(),
-        selectedItems = selectedMode.filter { it != MODE_UNSET }.map { Pair<ProfileTarget?, Int>(null, it) }.toPersistentList(),
+        selectedItems = entries.keys.filter { it.first == null && it.second in selectedMode }.toPersistentList(),
         openDialogCustom = openDialogCustom,
         messageText = listOf(profileMessage,
             if (otherProfiles.isNotEmpty()) stringResource(R.string.profile_backup_notice) else "")

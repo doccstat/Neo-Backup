@@ -45,25 +45,14 @@ class ProfileTargetTest {
     fun pathsMustBelongToTheSelectedProfile() {
         ProfileRules.requirePath(target, ProfileData.CE, target.ce)
         ProfileRules.requirePath(target, ProfileData.DE, target.de)
+        val owner = target.copy(user = user.copy(id = 0), uid = 10334)
+        ProfileRules.requirePath(owner, ProfileData.CE, "/data/data/${target.packageName}")
+        assertThrows(IllegalArgumentException::class.java) { ProfileRules.requirePath(target, ProfileData.CE, "/data/data/${target.packageName}") }
         assertThrows(IllegalArgumentException::class.java) {
             ProfileRules.requirePath(target, ProfileData.CE, "/data/user/0/com.example.fixture")
         }
         assertThrows(IllegalArgumentException::class.java) {
             ProfileRules.requirePath(target, ProfileData.EXTERNAL, "/data/media/0/Android/data/com.example.fixture")
-        }
-    }
-
-    @Test
-    fun archiveEntriesRejectTraversalLinksAndProtectedRoots() {
-        ProfileRules.requireArchiveEntry("files/ok", false, true)
-        ProfileRules.requireArchiveEntry("files", true, false)
-        for (bad in listOf("../escape", "/absolute", "files/../../escape", "lib/a", "cache/a", "a\\b", "a\u0000b")) {
-            assertThrows(IllegalArgumentException::class.java) {
-                ProfileRules.requireArchiveEntry(bad, false, true)
-            }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireArchiveEntry("link", false, false)
         }
     }
 
@@ -75,8 +64,7 @@ class ProfileTargetTest {
     }
 
     @Test
-    fun stopAlwaysIncludesExplicitUserAndQuotedPackage() {
-        assertEquals("am force-stop --user 900 'com.example.fixture'", ProfileRules.stopCommand(target))
+    fun quotesProbeArguments() {
         assertEquals("'a'\\''b'", ProfileRules.quote("a'b"))
     }
 
@@ -132,25 +120,20 @@ class ProfileTargetTest {
     }
 
     @Test
-    fun portableRestoreRejectsWrongAppSignerOlderVersionAndLockedDestination() {
+    fun vaultRestoreRejectsWrongAppSignerAndLockedDestination() {
         for (destination in listOf(
             target.copy(packageName = "com.example.other"), target.copy(signers = listOf("b".repeat(64))),
-            target.copy(versionCode = 6), target.copy(user = user.copy(unlocked = false)),
+            target.copy(user = user.copy(unlocked = false)),
         )) assertThrows(IllegalArgumentException::class.java) { ProfileRules.requireRestore(target, destination) }
     }
 
     @Test
-    fun legacyRestoreChecksPackageVersionAndUnlockWithoutInventingSigningMetadata() {
-        ProfileRules.requireRestoreApp(target.packageName, 6, target)
-        ProfileRules.requireRestoreApp(target.packageName, 7, target)
-        for (version in listOf(-1L, 8L)) assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireRestoreApp(target.packageName, version, target)
-        }
+    fun ordinaryRestoreChecksOnlyLivePackageAndUnlockNotSourceInstallationOrVersion() {
+        ProfileRules.requireRestoreApp(target.packageName, target.copy(versionCode = 1))
+        ProfileRules.requireRestoreApp(target.packageName, target.copy(versionCode = 12))
+        assertThrows(IllegalArgumentException::class.java) { ProfileRules.requireRestoreApp("com.example.other", target) }
         assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireRestoreApp("com.example.other", 7, target)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ProfileRules.requireRestoreApp(target.packageName, 7, target.copy(user = user.copy(unlocked = false)))
+            ProfileRules.requireRestoreApp(target.packageName, target.copy(user = user.copy(unlocked = false)))
         }
     }
 }

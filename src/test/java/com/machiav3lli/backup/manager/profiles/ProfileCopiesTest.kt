@@ -35,24 +35,11 @@ class ProfileCopiesTest {
         }
     }
 
-    @Test fun legacyPlainEncodingUsesOnlyTheRecordedArchiveName() {
+    @Test fun simultaneousBackupsOfTwoCopiesAreNotTheSameGeneration() {
         val backup = Backup(packageName = target.packageName, packageLabel = "Fixture",
             backupDate = LocalDateTime.of(2026, 1, 1, 0, 0), cpuArch = "arm64")
-        for ((compression, suffix) in listOf(null to ".tar", "" to ".tar", "no" to ".tar",
-            "gz" to ".tar.gz", "zst" to ".tar.zst")) {
-            val encoding = ProfileArchiveCodec.legacy(backup.copy(compressionType = compression)).encoding
-            assertEquals(suffix, encoding.suffix)
-            assertEquals("none", encoding.encryption)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ProfileArchiveCodec.legacy(backup.copy(compressionType = "../../other"))
-        }
-        val pgp = ProfileArchiveCodec.legacy(backup.copy(cipherType = "AES_256")).encoding
-        assertEquals("pgp", pgp.encryption)
-        assertEquals(".tar.enc", pgp.suffix)
-        assertThrows(IllegalArgumentException::class.java) {
-            ProfileArchiveCodec.legacy(backup.copy(cipherType = "unknown"))
-        }
+        assertFalse(backup.sameGeneration(backup.copy(profileId = 10)))
+        assertTrue(backup.sameGeneration(backup.copy(persistent = true)))
     }
 
     @Test fun legacyTypesUseActualFlagsNotTheUmbrellaDataMode() {

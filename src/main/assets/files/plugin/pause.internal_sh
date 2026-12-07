@@ -45,9 +45,6 @@ if [[ $command == "pre-backup" ]]; then
   appuid=$1
   shift
 
-  # am force-stop --user $profileid $package
-  # am kill --user $profileid $package
-
   if $suspend; then
     pm suspend --user $profileid $package >/dev/null
     $utilbox sleep 3

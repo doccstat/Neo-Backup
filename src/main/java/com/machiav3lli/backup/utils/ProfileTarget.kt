@@ -26,6 +26,7 @@ data class ProfileTarget(
     val de: String,
     val apks: List<String>,
     val signers: List<String>,
+    val permissions: List<String> = emptyList(),
 ) {
     init {
         ProfileRules.requirePackage(packageName)
@@ -57,9 +58,17 @@ enum class ProfileData(val archiveName: String, val mode: Int) {
     fun path(target: ProfileTarget): String = when (this) {
         CE -> target.ce
         DE -> target.de
-        EXTERNAL -> "/data/media/${target.user.id}/Android/data/${target.packageName}"
-        OBB -> "/data/media/${target.user.id}/Android/obb/${target.packageName}"
-        MEDIA -> "/data/media/${target.user.id}/Android/media/${target.packageName}"
+        else -> externalPath(target.user.id, target.packageName)
+    }
+
+    internal fun externalPath(user: Int, pkg: String): String {
+        val tree = when (this) {
+            EXTERNAL -> "data"
+            OBB -> "obb"
+            MEDIA -> "media"
+            else -> error("Not an external directory: $this")
+        }
+        return "/data/media/$user/Android/$tree/$pkg"
     }
 }
 
@@ -69,7 +78,8 @@ object ProfileRules {
     const val VAULT = "neo-profile-backups-v1"
     const val MANIFEST = "profile-snapshot.json"
     private val packagePattern = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
-    fun requirePackage(name: String) { require(packagePattern.matches(name)) { "Invalid package name" } }
+    fun isPackage(name: String) = packagePattern.matches(name)
+    fun requirePackage(name: String) { require(isPackage(name)) { "Invalid package name" } }
     fun isDigest(value: String): Boolean = value.matches(Regex("[0-9a-f]{64}"))
 
     fun requireSameInstallation(expected: ProfileTarget, actual: ProfileTarget) {
@@ -89,24 +99,22 @@ object ProfileRules {
         require(expected.ce == actual.ce && expected.de == actual.de) { "Package data paths changed" }
     }
 
-    fun requireRestoreApp(packageName: String, versionCode: Long, target: ProfileTarget) {
+    fun requireRestoreApp(packageName: String, target: ProfileTarget) {
         requirePackage(packageName)
         require(target.user.unlocked) { "Destination user is locked or stopped" }
         require(packageName == target.packageName) { "Backup belongs to another app" }
-        require(versionCode >= 0 && target.versionCode >= versionCode) {
-            "Install the backed-up app version or newer in the destination first"
-        }
     }
 
     fun requireRestore(source: ProfileTarget, target: ProfileTarget) {
         // Source identity is provenance; only the confirmed live destination is installation-bound.
-        requireRestoreApp(source.packageName, source.versionCode, target)
+        requireRestoreApp(source.packageName, target)
         require(source.signers.sorted() == target.signers.sorted()) { "App signing identity differs from backup" }
     }
 
     fun requirePath(target: ProfileTarget, kind: ProfileData, canonical: String) {
         val pkg = Regex.escape(target.packageName)
         val id = target.user.id
+        if (kind == ProfileData.CE && id == 0 && canonical == "/data/data/${target.packageName}") return
         val expected = when (kind) {
             ProfileData.CE -> Regex("(?:/data|/mnt/expand/[A-Za-z0-9-]+)/user/$id/$pkg")
             ProfileData.DE -> Regex("(?:/data|/mnt/expand/[A-Za-z0-9-]+)/user_de/$id/$pkg")
@@ -115,18 +123,7 @@ object ProfileRules {
         require(expected.matches(canonical)) { "Unsafe $kind path for user $id: $canonical" }
     }
 
-    fun requireArchiveEntry(name: String, directory: Boolean, regular: Boolean) {
-        require(directory || regular) { "Links and special files are not supported in profile archives" }
-        require(!name.startsWith('/') && '\\' !in name && '\u0000' !in name) { "Unsafe archive path" }
-        val parts = name.split('/').filter { it.isNotEmpty() && it != "." }
-        require(parts.none { it == ".." }) { "Archive path escapes target" }
-        require(parts.isNotEmpty() || directory) { "Empty file name in archive" }
-        require(parts.firstOrNull() !in setOf("lib", "cache", "code_cache")) { "Protected archive entry" }
-    }
-
     fun isProfileStorageName(name: String?): Boolean = name == VAULT
 
     fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
-    fun stopCommand(target: ProfileTarget): String =
-        "am force-stop --user ${target.user.id} ${quote(target.packageName)}"
 }

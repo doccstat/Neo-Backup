@@ -54,11 +54,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 
-const val verKnown = "0.8.0 - 0.8.7"
+const val verKnown = "0.8.0 - 0.8.13" // TODO update on newer Android versions
 const val verBugDotDotDirHang = "0.8.3 - 0.8.6"
-const val verBugDotDotDirExtract = "0.8.0 - 0.8.0"  //TODO hg42 more versions?
+const val verBugDotDotDirExtract = "0.8.0 - 0.8.0"
 
 class FakeShellResult(
     var aCode: Int,
@@ -79,7 +81,7 @@ class FakeShellResult(
 }
 
 class ShellHandler {
-
+    // TODO clean up logic
     class UtilBox(
         var name: String = "",
         var version: String = "0.0.0",
@@ -100,10 +102,10 @@ class ShellHandler {
             fun UtilBox.haveWorkaround(reason: String) {
             }
 
+            //TODO hg42 should use a real "feature" test instead of version (but it hangs)
             val bugDetectors = mapOf<String, (String, UtilBox) -> Unit>(
                 "DotDotDirExtract" to { name, box ->
                     box.apply {
-                        //TODO hg42 should use a real "feature" test instead of version (but it hangs)
                         if (semver.satisfies(verBugDotDotDirExtract)) {
                             bugs[name] = true
                             haveWorkaround("tar only ignores ..dir on extraction")
@@ -112,7 +114,6 @@ class ShellHandler {
                 },
                 "DotDotDirHang" to { name, box ->
                     box.apply {
-                        //TODO hg42 should use a real "feature" test instead of version (but it hangs)
                         if (semver.satisfies(verBugDotDotDirHang)) {
                             bugs[name] = true
                             haveWorkaround("we ignore directories of this kind")
@@ -130,7 +131,7 @@ class ShellHandler {
                             }
                         } catch (e: Throwable) {
                             bugs["unSpec"] = true
-                            fatalBug("failed 'ls -ld /'") //TODO hg42 fatal? when can this happen?
+                            fatalBug("failed 'ls -ld /'") // hg42 fatal? when can this happen?
                             LogsHandler.unexpectedException(e)
                         }
                     }
@@ -192,7 +193,7 @@ class ShellHandler {
             baseInfo().forEach { Timber.i(it) }
         }
 
-        utilBoxes = mutableListOf<UtilBox>()
+        utilBoxes = mutableListOf()
         try {
             UTILBOX_NAMES.forEach { box ->
                 var boxVersion = ""
@@ -400,6 +401,17 @@ class ShellHandler {
         cause: Throwable? = null,
     ) : Exception(cause)
 
+    class ShellPipeInFailedException(
+        command: String,
+        val feedError: Throwable,
+        stallMs: Long = 0L,
+        val err: String = "",
+    ) : IOException(
+        if (stallMs > 0L)
+            "Could not read the piped input: shell made no progress for ${stallMs / 1000}s while running: $command"
+        else "Interrupted while waiting for the shell to run: $command", feedError
+    )
+
     class UnexpectedCommandResult(message: String, val shellResult: Shell.Result?) :
         Exception(message)
 
@@ -484,10 +496,8 @@ class ShellHandler {
             */
 
             fun unescapeLsOutput(str: String): String {
-                val is_escaped = Regex("""\\([\\abefnrtv ]|\d\d\d)""")
-                return str.replace(
-                    is_escaped
-                ) { match: MatchResult ->
+                val isEscapedRegex = Regex("""\\([\\abefnrtv ]|\d\d\d)""")
+                return str.replace(isEscapedRegex) { match: MatchResult ->
                     val matched =
                         match.groups[1]?.value ?: "?" // "?" cannot happen because it matched
                     when (matched) {
@@ -517,56 +527,8 @@ class ShellHandler {
                 lsLine: String,
                 parentPath: String?,
                 absoluteParent: String,
-            ): FileInfo? {
+            ): FileInfo {
                 var parent = absoluteParent
-                // Expecting something like this (with whitespace) from
-                // ls -bAll /data/data/com.shazam.android/
-                // field   0     1    2       3            4       5            6             7     8
-                //   "drwxrwx--x 5 u0_a441 u0_a441       4096 2021-10-19 01:54:32.029625295 +0200 files"
-                // links have 2 additional fields:
-                //   "lrwxrwxrwx 1 root    root            61 2021-08-25 16:44:49.757000571 +0200 lib -> /data/app/com.shazam.android-I4tzgPt3Ay6mFgz4Jnb4dg==/lib/arm"
-                // [0] Filemode, [1] number of directories/links inside, [2] owner [3] group [4] size
-                // [5] mdate, [6] mtime, [7] mtimezone, [8] filename
-                //var absoluteParent = absoluteParent
-                //val tokens = lsLine.split(Regex("""\s+"""), 9).toTypedArray()
-                //  val regex = Pattern.compile(
-                //      """(?x)
-                //          |^
-                //          |(?<mode>\S+)
-                //          |\s+
-                //          |(?<links>\d+)
-                //          |\s+
-                //          |(?<owner>\S+)
-                //          |\s+
-                //          |(?<group>\S+)
-                //          |\s+
-                //          |(?<size>\d+)
-                //          |\s+
-                //          |(?<mdatetime>
-                //          |  (?<mdate>\S+)
-                //          |  \s+
-                //          |  (?<mtime>\S+)(?:\.\S+)       # ignore nanoseconds part
-                //          |  (\s+                         # optional
-                //          |     (?<mzone>[+-]\d\d\d\d)    # old toybox on api 26 doesn't have this
-                //          |  )?                           # (no -ll option or --full-time)
-                //          |)
-                //          |\s+
-                //          |(?<name>.*)
-                //          |$
-                //          |""".trimMargin()
-                //  )
-                //  val match = regex.matcher(lsLine)
-                //  match.find()
-                //  var filePath: String?
-                //  val modeFlags = match.group("mode") ?: return null
-                //  val owner = match.group("owner") ?: return null
-                //  val group = match.group("group") ?: return null
-                //  val size = match.group("size") ?: return null
-                //  val mdatetime = match.group("mdatetime") ?: return null
-                //  val mdate = match.group("mdate") ?: return null
-                //  val mtime = match.group("mtime") ?: return null
-                //  val mzone = match.group("mzone")
-                //  var name = match.group("name") ?: return null
                 val regex = Regex(
                     """(?x)
                         |^
@@ -633,7 +595,7 @@ class ShellHandler {
                 var fileMode = FALLBACK_MODE_FOR_FILE
                 try {
                     fileMode = translatePosixPermissionToMode(modeFlags.substring(1))
-                } catch (e: IllegalArgumentException) {
+                } catch (_: IllegalArgumentException) {
                     // Happens on cache and code_cache dir because of sticky bits
                     // drwxrws--x 2 u0_a108 u0_a108_cache 4096 2020-09-22 17:36 cache
                     // drwxrws--x 2 u0_a108 u0_a108_cache 4096 2020-09-22 17:36 code_cache
@@ -670,7 +632,7 @@ class ShellHandler {
                         type = FileType.SYMBOLIC_LINK
                         val nameAndLink = PATTERN_LINKSPLIT.split(filePath as CharSequence)
                         //TODO hg42 what if PATTERN_LINK_SPLIT is part of a file or link path? (should be pretty rare)
-                        //TODO hg42 in this case we get more parts and we could check which part combinations exist
+                        //      in this case we get more parts and we could check which part combinations exist
                         if (nameAndLink.size > 2)
                             Timber.e("we got more than one 'link arrow' in '$filePath'")
                         filePath = nameAndLink[0]
@@ -694,7 +656,7 @@ class ShellHandler {
                     group,
                     fileMode,
                     fileSize,
-                    fileModTime!!
+                    fileModTime!!,
                 )
                 result.linkName = linkName
                 return result
@@ -707,8 +669,6 @@ class ShellHandler {
     }
 
     companion object {
-
-        //private val UTILBOX_NAMES = listOf("busybox", "/sbin/.magisk/busybox/busybox", "toybox")
         private val UTILBOX_NAMES = listOf(
             // only toybox will work currently
             //"busybox",
@@ -723,8 +683,6 @@ class ShellHandler {
         var utilBoxes = mutableListOf<UtilBox>()
         var utilBox: UtilBox = UtilBox()
         val utilBoxQ get() = utilBox.quote()
-
-        val libsuUsesRootShell get() = Shell.getShell().status >= Shell.ROOT_SHELL
 
         val hasPmBypassLowTargetSDKBlock: Boolean by lazy {
             runCatching {
@@ -744,7 +702,6 @@ class ShellHandler {
         fun sysInfo() =
             listOf(
                 "system       = Android ${Android.name} - ${ShellUtils.fastCmd("uname -r -m -o")}",
-                //"has nsenter  = $hasNsEnter", //TODO wech
                 "has bypass-low-target-sdk-block = $hasPmBypassLowTargetSDKBlock",
             )
 
@@ -756,11 +713,9 @@ class ShellHandler {
                         Shell.UNKNOWN        -> "UNKNOWN"
                         Shell.NON_ROOT_SHELL -> "NON_ROOT_SHELL"
                         Shell.ROOT_SHELL     -> "ROOT_SHELL"
-                        //Shell.ROOT_MOUNT_MASTER -> "ROOT_MOUNT_MASTER"     //TODO wech
                         else                 -> "unknown code ${Shell.getShell().status}"
                     }
                 }",
-                "libsu uses root shell          = $libsuUsesRootShell",               //TODO wech (never becasue initialized as non-root)
                 "su command run to gain root    = $suCommand",
             )
 
@@ -845,9 +800,13 @@ class ShellHandler {
             val result = runAsRoot("sh '$checkRootScript'", throwFail = false)
             if (!result.isSuccess) {
                 Timber.w(
-                    "checkroot failed with code ${result.code}:\n" +
-                            "stdout: ${result.out.joinToString("\n")}\n" +
-                            "stderr: ${result.err.joinToString("\n")}"
+                    "checkroot failed with code ${
+                        result.code
+                    }:\nstdout: ${
+                        result.out.joinToString("\n")
+                    }\nstderr: ${
+                        result.err.joinToString("\n")
+                    }"
                 )
             }
             return result.isSuccess
@@ -924,7 +883,7 @@ class ShellHandler {
             } catch (e: Throwable) {
                 logException(e, what = "suCommand: $suCommand")
             }
-            releaseShell(trace = false)
+            releaseShell()
             return false
         }
 
@@ -973,12 +932,10 @@ class ShellHandler {
             findSuCommand(pref_suCommand.value)
         }
 
-        private fun releaseShell(trace: Boolean = true): Shell? {
+        private fun releaseShell(): Shell? {
             return try {
                 val shell = Shell.getCachedShell()
-                if (shell != null
-                //&& shell.isAlive
-                ) {
+                if (shell != null) {
                     traceDebug { "previous cached shell found, trying to terminate it ($shell)" }
                     shell.waitAndClose(0L, TimeUnit.SECONDS)
                 }
@@ -1006,7 +963,6 @@ class ShellHandler {
 
         @Throws(ShellCommandFailedException::class)
         private fun runShellCommand(
-            shell: Shell,
             command: String,
             throwFail: Boolean = true,
         ): Shell.Result {
@@ -1037,48 +993,135 @@ class ShellHandler {
 
         @Throws(ShellCommandFailedException::class)
         fun runAsRoot(command: String, throwFail: Boolean = true): Shell.Result {
-            return runShellCommand(Shell.getShell(), command, throwFail)
+            return runShellCommand(command, throwFail)
         }
 
+        private val DEV_NULL = File("/dev/null")
+        private const val PIPE_IO_BUFFER_SIZE = 64 * 1024
+        private const val PIPE_MAX_ERR_BYTES = 256 * 1024
+        private const val PIPE_POLL_INTERVAL_MS = 500L
+        private const val PIPE_JOIN_TIMEOUT_MS = 5_000L
+        private const val PIPE_STALL_TIMEOUT_MS = 2 * 60 * 1000L
+
+        @Throws(ShellPipeInFailedException::class)
         fun runAsRootPipeInCollectErr(
             inStream: InputStream,
             command: String,
         ): Pair<Int, String> {
             Timber.i("SHELL: $command")
+            var process: Process? = null
+            var feeder: Thread? = null
+            var errFile: File? = null
+            try {
+                val errPath = createErrFile()
+                errFile = errPath
+                val proc = ProcessBuilder(splitCommand(suCommand))
+                    .redirectOutput(DEV_NULL)
+                    .redirectError(errPath)
+                    .start()
+                process = proc
 
-            return runBlocking(Dispatchers.IO) {
-
-                runCatching {
-
-                    val process = Runtime.getRuntime().exec(splitCommand(suCommand).toTypedArray())
-
-                    val shellIn = process.outputStream
-                    //val shellOut = process.inputStream
-                    val shellErr = process.errorStream
-
-                    val errAsync = async(Dispatchers.IO) {
-                        shellErr.readBytes().decodeToString()
+                val lastProgress = AtomicLong(System.currentTimeMillis())
+                val feedError = AtomicReference<Throwable?>(null)
+                val feederThread = Thread {
+                    try {
+                        proc.outputStream.use { shellIn ->
+                            shellIn.write("$command\n".encodeToByteArray())
+                            val buffer = ByteArray(PIPE_IO_BUFFER_SIZE)
+                            while (true) {
+                                val read = inStream.read(buffer)
+                                if (read < 0) break
+                                shellIn.write(buffer, 0, read)
+                                lastProgress.set(System.currentTimeMillis())
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        feedError.set(e)
                     }
-
-                    shellIn.write("$command\n".encodeToByteArray())
-
-                    inStream.copyTo(shellIn, 65536)
-                    shellIn.close()
-
-                    val err = errAsync.await()
-                    withContext(Dispatchers.IO) { process.waitFor(10, TimeUnit.SECONDS) }
-                    if (process.isAlive)
-                        process.destroyForcibly()
-                    val code = process.exitValue()
-
-                    if (code != 0)
-                        NeoApp.addErrorCommand(command)
-
-                    (code to err)
-                }.getOrElse {
-                    (-1 to (it.message ?: "unknown error"))
                 }
+                feeder = feederThread
+                feederThread.isDaemon = true
+                feederThread.name = "NB-pipe-in"
+                feederThread.start()
+
+                val exited = awaitExitOrStall(proc, lastProgress)
+                if (!exited) proc.destroyForcibly()
+                feederThread.joinQuietly()
+
+                val err = readCollectedErr(errPath)
+                val feedFailure = feedError.get()
+
+
+                if (feedFailure != null && !feedFailure.isBrokenPipe()) {
+                    NeoApp.addErrorCommand(command)
+                    throw ShellPipeInFailedException(command, feedFailure, 0L, err)
+                }
+                if (!exited && feedFailure != null) {
+                    NeoApp.addErrorCommand(command)
+                    throw ShellPipeInFailedException(
+                        command,
+                        feedFailure,
+                        PIPE_STALL_TIMEOUT_MS,
+                        err,
+                    )
+                }
+                if (feedFailure != null)
+                    traceDebug { "SHELL: $command did not consume all input: ${feedFailure.message}" }
+
+                val code = proc.exitValue()
+                if (code != 0)
+                    NeoApp.addErrorCommand(command)
+                return code to err
+            } catch (e: ShellPipeInFailedException) {
+                throw e
+            } catch (e: InterruptedException) {
+                NeoApp.addErrorCommand(command)
+                Thread.currentThread().interrupt()
+                throw ShellPipeInFailedException(command, e, 0L, "")
+            } catch (e: Throwable) {
+                NeoApp.addErrorCommand(command)
+                return -1 to (e.message ?: "unknown error")
+            } finally {
+                process?.takeIf { it.isAlive }?.let { runCatching { it.destroyForcibly() } }
+                feeder?.joinQuietly()
+                errFile?.let { runCatching { it.delete() } }
             }
+        }
+
+        private fun awaitExitOrStall(process: Process, lastProgress: AtomicLong): Boolean {
+            while (true) {
+                if (process.waitFor(PIPE_POLL_INTERVAL_MS, TimeUnit.MILLISECONDS))
+                    return true
+                if (System.currentTimeMillis() - lastProgress.get() > PIPE_STALL_TIMEOUT_MS)
+                    return false
+            }
+        }
+
+        private fun Thread.joinQuietly() {
+            try {
+                join(PIPE_JOIN_TIMEOUT_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        private fun createErrFile(): File =
+            File.createTempFile("nb-pipe-", ".err", NeoApp.context.cacheDir)
+
+        private fun readCollectedErr(errFile: File): String = runCatching {
+            val bytes = errFile.readBytes()
+            if (bytes.size <= PIPE_MAX_ERR_BYTES)
+                bytes.decodeToString()
+            else
+                bytes.decodeToString(0, PIPE_MAX_ERR_BYTES) +
+                        "\n… stderr truncated, ${bytes.size} bytes captured"
+        }.getOrDefault("")
+
+        private fun Throwable.isBrokenPipe(): Boolean {
+            val text = message?.lowercase() ?: return false
+            return text.contains("broken pipe")
+                    || text.contains("epipe")
+                    || text.contains("stream closed")
         }
 
         fun runAsRootPipeOutCollectErr(
@@ -1134,7 +1177,7 @@ class ShellHandler {
         //          except '$' , '`' and '\' ,
         //          up to the next unquoted double quote
         private val charactersToBeEscaped =
-            Regex("""[\\${'$'}"`]""")   // blacklist, only escape those that are necessary
+            Regex($$"""[\\$"`]""")   // blacklist, only escape those that are necessary
 
         fun quote(parameter: String): String {
             return "\"${parameter.replace(charactersToBeEscaped) { "\\${it.value}" }}\""

@@ -981,53 +981,12 @@ However up to now, they were broken in some other way, e.g. tar hanging on dot-d
 
 ## Does NB support multi-user setups / work-profile?
 
-Disabled / not support for now as it led to strange behavior that apk and/or data was overwritten in both profiles.
-For now NB will only handle the main profile / user and ignore the others.
-
-So this also answers if it works together with Apps which utilize the work profile (like Shelter or Island).
-You can try to clone NB into it, but it is not recommended.
-
-This also applies to OEM features such as Motorola App Clone when they use a
-separate Android user/profile. Cloning NB is not a supported way to manage both
-copies: the legacy catalog is scoped to the profile hosting NB. Root access,
-SUSFS, and signature-verification patches do not make that catalog profile-aware.
-
-This fork derives the running profile and package metadata profile from Android
-UIDs, instead of hidden API reflection or data-directory names. App pausing
-also checks numeric UIDs against the hosting profile, excludes system UIDs in
-secondary profiles, and keeps resume PIDs separate and profile-checked.
-
-In this fork, open an app and tap **Backup**. Alongside the original options,
-each unlocked other-profile copy gets unchecked options for **data,
-device-protected data, external data, OBB and media**. Choose types independently
-for each copy; APK is shared and remains a single option. There is no profile
-selector or separate app list. The original owner controls and bulk/scheduled
-jobs are unchanged.
-
-These experimental data snapshots appear in the same app's backup history,
-labelled by source user, date and saved types. Restore lets you choose another
-profile and the types to replace; source profile is provenance, not a permanent
-destination restriction. The same compatible app must already be installed and
-unlocked there. Existing owner/legacy backups also support other-profile data
-restore, with a warning that their metadata lacks signing certificates/hashes.
-Profile choices use one targeted probe, independently of history loading.
-Existing snapshots remain readable after source removal or reinstallation.
-The backend still checks the confirmed destination's identity, ownership, paths and archive safety;
-it does not feed foreign users into the legacy package-name-only catalog.
-Legacy cleanup/retention skips the separate user-ID-plus-serial namespace.
-See [profile usage and limitations](PROFILE_BACKUPS.md).
-
-This is experimental: validate it with disposable app data and independent
-backup folders before relying on it. APK code is shared across Android users,
-so APK installation remains outside this feature and can affect another copy's
-version. A visible snapshot is not proof of an isolated, working restore until
-an end-to-end test passes on the target device.
-
-The upstream advice below concerns separate Neo installations, not this fork's
-owner-hosted backup options. No per-profile root-policy change is required by
-these options.
-
-Root should be enable in work-profile by setting - Superuser "Multi-User Mode" to "Device Owner Managed" or "User-Independent" in Magisk App settings.
+Yes. In this fork, open the app in Neo Backup running in user 0 and tap **Backup**.
+Check the data types for each copy you want to save. Each copy becomes a separate
+ordinary history entry, labelled by source user. To restore, select the entry,
+then choose **Restore to** and the destination copy. The source and destination
+users need not match. See [Back up and restore app copies](PROFILE_BACKUPS.md)
+for clone-only apps, shared APKs and older backups.
 
 ## Does NB support remote backup locations?
 

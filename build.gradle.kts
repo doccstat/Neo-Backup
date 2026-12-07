@@ -1,5 +1,5 @@
 /*
- * OAndBackupX: open-source apps backup and restore app.
+ * Neo Backup: open-source apps backup and restore app.
  * Copyright (C) 2020  Antonios Hazim
  *
  * This program is free software: you can redistribute it and/or modify
@@ -43,6 +43,12 @@ kotlin {
     }
 }
 
+val generateLocales = tasks.register(name = "gen", type = GenerateBuildConfig::class) {
+    description = "Generates BuildConfig.kt from auto-fetched values"
+    resDir.set(project.layout.projectDirectory.dir("src/main/res"))
+    outputDir.set(project.layout.buildDirectory.dir("generated/source/locales/kotlin/main"))
+}
+
 android {
     namespace = "com.machiav3lli.backup"
     compileSdk = 37
@@ -52,8 +58,8 @@ android {
         applicationId = "com.machiav3lli.backup"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8331
-        versionName = "8.3.18"
+        versionCode = 8401
+        versionName = "8.4.0-1"
         buildConfigField("int", "MAJOR", "8")
         buildConfigField("int", "MINOR", "3")
 
@@ -68,6 +74,7 @@ android {
                 "proguard-rules.pro",
             )
             isMinifyEnabled = true
+            isShrinkResources = true
         }
         named("debug") {
             applicationIdSuffix = ".debug"
@@ -83,29 +90,20 @@ android {
         }
     }
 
-    val generateLocales by tasks.registering(GenerateBuildConfig::class) {
-        resDir.set(project.layout.projectDirectory.dir("src/main/res"))
-        outputDir.set(project.layout.buildDirectory.dir("generated/source/locales/kotlin/main"))
-    }
-
     androidComponents.onVariants { variant ->
         variant.sources.java!!.addGeneratedSourceDirectory(
             generateLocales,
             GenerateBuildConfig::outputDir
         )
-
-        tasks.withType<KotlinCompile> {
-            dependsOn(generateLocales)
-        }
     }
 
     androidComponents.onVariants { variant ->
         variant.outputs.forEach { output ->
-            if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
-                output.outputFileName.set(
-                    "Neo_Backup_${output.versionName.get()}_${variant.buildType}.apk"
-                )
-            }
+            output.outputFileName.set(
+                output.versionName.map { name ->
+                    "Neo_Backup_${name}_${variant.buildType}.apk"
+                }
+            )
         }
     }
 
@@ -115,6 +113,11 @@ android {
     }
     lint {
         checkReleaseBuilds = false
+    }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
     }
     dependenciesInfo {
         includeInApk = false
@@ -143,7 +146,6 @@ composeCompiler {
 }
 
 dependencies {
-    implementation(libs.kotlin.stdlib)
     implementation(libs.ksp)
     // not yet necessary: implementation(libs.kotlin.reflect)
 
@@ -162,7 +164,6 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
-    // TODO use the new WorkInfo.stopReason (report stopReason), WorkManager.getWorkInfosFlow (Flow instead of LiveData), setNextScheduleTimeOverride (Precise scheduling), Configuration.Builder.setContentUriTriggerWorkersLimit (limit for content uri workers)
     implementation(libs.work.runtime)
     implementation(libs.serialization.json)
     implementation(libs.datastore.preferences)
@@ -219,12 +220,12 @@ dependencies {
 
     // compose testing
     // Test rules and transitive dependencies:
-    androidTestImplementation(libs.compose.ui.test.junit4)
+    // androidTestImplementation(libs.compose.ui.test.junit4)
     // Needed for createComposeRule, but not createAndroidComposeRule:
     debugImplementation(libs.compose.ui.test.manifest)
     //---------------------------------------- hg42
     // can only be enabled on demand, otherwise it conflicts with compilation
-    // TODO hg42 without the library the .main.kts script still works, but syntax checking is not working
+    // without the library the .main.kts script still works, but syntax checking is not working
     //implementation(libs.kotlin.main.kts)
     implementation(kotlin("script-runtime"))    // for intellisense in kts scripts
 }
@@ -240,7 +241,6 @@ abstract class GenerateBuildConfig : DefaultTask() {
 
     init {
         group = "build"
-        description = "Generates BuildConfig.kt from auto-fetched values"
     }
 
     @TaskAction
@@ -284,17 +284,4 @@ tasks.withType<Test> {
 // Exclude (non-gradle) kts scripts from compilation
 tasks.withType<KotlinCompile>().configureEach {
     exclude("**/*.kts")
-    compilerOptions {
-        if (project.findProperty("enableComposeCompilerReports") == "true") {
-            val metricsDir =
-                "${project.layout.buildDirectory.asFile.get().absolutePath}/compose_metrics"
-            println("--- enableComposeCompilerReports -> $metricsDir")
-            freeCompilerArgs.addAll(
-                "-P",
-                "plugin:androidx.compose.compiler.plugins.kotlin:reportsDestination=$metricsDir",
-                "-P",
-                "plugin:androidx.compose.compiler.plugins.kotlin:metricsDestination=$metricsDir",
-            )
-        }
-    }
 }

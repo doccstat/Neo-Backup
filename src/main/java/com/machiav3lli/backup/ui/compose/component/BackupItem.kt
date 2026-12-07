@@ -44,7 +44,6 @@ import com.machiav3lli.backup.data.dbs.entity.Backup
 import com.machiav3lli.backup.data.dbs.entity.PackageInfo
 import com.machiav3lli.backup.data.entity.ColoringState
 import com.machiav3lli.backup.data.entity.StorageFile
-import com.machiav3lli.backup.manager.handler.ShellCommands.Companion.currentProfile
 import com.machiav3lli.backup.ui.compose.icons.Phosphor
 import com.machiav3lli.backup.ui.compose.icons.phosphor.ClockCounterClockwise
 import com.machiav3lli.backup.ui.compose.icons.phosphor.Lock
@@ -183,20 +182,10 @@ fun BackupItemSupportingContent(
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
                 )
-            AnimatedVisibility(visible = (item.profileId != currentProfile)) {
-                Row {
-                    Text(
-                        text = " 👤",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text = "${item.profileId}",
-                        color = Color.Red,
-                        overflow = TextOverflow.Ellipsis,
-                        maxLines = 1,
-                    )
-                }
-            }
+            Text(
+                text = stringResource(R.string.profile_user, item.profileId),
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
     }
 }
@@ -209,14 +198,14 @@ fun BackupItem(
     onDelete: (Backup) -> Unit = { },
     onNote: (Backup) -> Unit = { },
     onShare: (Backup) -> Unit = { },
-    rewriteBackup: (Backup, Backup) -> Unit = { _, _ -> },
+    rewriteBackup: (Backup, Backup.() -> Backup) -> Unit = { _, _ -> },
 ) {
     var persistent by remember(item.persistent) {
         mutableStateOf(item.persistent)
     }
     val togglePersistent = {
         persistent = !persistent
-        rewriteBackup(item, item.copy(persistent = persistent))
+        rewriteBackup(item) { copy(persistent = persistent) }
     }
     val lockColor by animateColorAsState(
         if (persistent) Color.Red else LocalContentColor.current,

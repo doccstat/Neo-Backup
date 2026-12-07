@@ -34,7 +34,10 @@ import com.machiav3lli.backup.manager.actions.RestoreSpecialAction
 import com.machiav3lli.backup.manager.actions.RestoreSystemAppAction
 import com.machiav3lli.backup.manager.handler.ShellHandler.ShellCommandFailedException
 import com.machiav3lli.backup.manager.tasks.AppActionWork
+import com.machiav3lli.backup.manager.profiles.ProfileDiscovery
 import com.machiav3lli.backup.manager.profiles.ProfileOperationLocks
+import com.machiav3lli.backup.utils.ProfileTarget
+import com.machiav3lli.backup.utils.ProfileRules
 import kotlinx.coroutines.sync.withLock
 import com.machiav3lli.backup.ui.pages.pref_numBackupRevisions
 import com.machiav3lli.backup.ui.pages.pref_paranoidHousekeeping
@@ -54,8 +57,10 @@ object BackupRestoreHelper {
         work: AppActionWork?,
         shell: ShellHandler,
         packageItem: Package,
-        backupMode: Int
+        backupMode: Int,
+        source: ProfileTarget? = null,
     ): ActionResult = ProfileOperationLocks.forPackage(packageItem.packageName).withLock {
+        val app = source?.let { packageItem.forProfile(ProfileDiscovery(context).current(it)) } ?: packageItem
         var reBackupMode = backupMode
 
         // Select and prepare the action to use
@@ -76,29 +81,35 @@ object BackupRestoreHelper {
         Timber.d("<${packageItem.packageName}> Using ${action::class.simpleName} class")
 
         // create the new backup
-        val result = action.run(packageItem, reBackupMode)
+        val result = action.run(app, reBackupMode)
 
         if (result.succeeded)
             Timber.i("<${packageItem.packageName}> Backup succeeded: ${result.succeeded}")
-        else {
+        else
             Timber.i("<${packageItem.packageName}> Backup FAILED: ${result.succeeded} ${result.message}")
-        }
 
-        housekeepingPackageBackups(packageItem)
+        if (result.succeeded) housekeepingPackageBackups(app)
 
         result
     }
 
     suspend fun restore(
         context: Context, work: AppActionWork?, shellHandler: ShellHandler, appInfo: Package,
-        mode: Int, backup: Backup
+        mode: Int, backup: Backup, password: String? = null, destination: ProfileTarget? = null,
     ): ActionResult = ProfileOperationLocks.forPackage(appInfo.packageName).withLock {
+        require(backup.packageName == appInfo.packageName) { "Backup belongs to another app" }
+        val app = destination?.let {
+            require(mode and MODE_APK == 0) { "Profile restore replaces data, not shared APK code" }
+            val live = ProfileDiscovery(context).current(it)
+            ProfileRules.requireRestoreApp(backup.packageName, live)
+            appInfo.forProfile(live)
+        } ?: appInfo
         val action: RestoreAppAction = when {
             appInfo.isSpecial -> RestoreSpecialAction(context, work, shellHandler)
             appInfo.isSystem  -> RestoreSystemAppAction(context, work, shellHandler)
             else              -> RestoreAppAction(context, work, shellHandler)
         }
-        val result = action.run(appInfo, backup, mode)
+        val result = action.run(app, backup, mode, password)
         Timber.i("<${appInfo.packageName}> Restore succeeded: ${result.succeeded}")
         result
     }
@@ -122,7 +133,6 @@ object BackupRestoreHelper {
                 if (apkDir == null || fileInfos.size != 1) {
                     throw FileNotFoundException("Could not find Neo Backup's own apk file")
                 }
-                //TODO wech suCopyFileToDocument(fileInfos[0], backupRoot)
                 copyRootFileToDocument(
                     fileInfos[0].absolutePath,
                     backupRoot,
@@ -130,7 +140,7 @@ object BackupRestoreHelper {
                 )
                 // Invalidating cache, otherwise the next call will fail
                 // Can cost a lot time, but this function won't be run that often
-                invalidateCache() //TODO hg42 how to filter only the apk? or eliminate the need to invalidate
+                invalidateCache()
                 val baseApkFile = backupRoot.findFile(fileInfos[0].filename)
                 if (baseApkFile != null) {
                     baseApkFile.renameTo(filename)

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Resources
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,28 +27,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.machiav3lli.backup.DamagedOp
 import com.machiav3lli.backup.DialogMode
 import com.machiav3lli.backup.NeoApp
+import com.machiav3lli.backup.PREFS_EXTENSION
+import com.machiav3lli.backup.PREFS_MIME_ARRAY
+import com.machiav3lli.backup.PREFS_MIME_TYPE
 import com.machiav3lli.backup.R
-import com.machiav3lli.backup.data.entity.LinkPref
 import com.machiav3lli.backup.data.entity.Package
-import com.machiav3lli.backup.data.entity.Pref
 import com.machiav3lli.backup.data.entity.SortFilterModel
+import com.machiav3lli.backup.data.preferences.NeoPrefs
+import com.machiav3lli.backup.data.preferences.PrefLaunch
 import com.machiav3lli.backup.manager.handler.BackupRestoreHelper
-import com.machiav3lli.backup.manager.handler.findBackups
-import com.machiav3lli.backup.manager.handler.showNotification
+import com.machiav3lli.backup.manager.handler.findBackupsAndClean
 import com.machiav3lli.backup.ui.activities.NeoActivity
 import com.machiav3lli.backup.ui.compose.component.LaunchPreference
 import com.machiav3lli.backup.ui.compose.component.PrefsGroup
-import com.machiav3lli.backup.ui.compose.icons.Phosphor
-import com.machiav3lli.backup.ui.compose.icons.phosphor.AndroidLogo
-import com.machiav3lli.backup.ui.compose.icons.phosphor.Broom
-import com.machiav3lli.backup.ui.compose.icons.phosphor.Bug
-import com.machiav3lli.backup.ui.compose.icons.phosphor.CalendarX
-import com.machiav3lli.backup.ui.compose.icons.phosphor.Hash
-import com.machiav3lli.backup.ui.compose.icons.phosphor.ListNumbers
-import com.machiav3lli.backup.ui.compose.icons.phosphor.TrashSimple
 import com.machiav3lli.backup.ui.compose.show
 import com.machiav3lli.backup.ui.dialogs.ActionsDialogUI
 import com.machiav3lli.backup.ui.dialogs.BaseDialog
@@ -55,14 +51,19 @@ import com.machiav3lli.backup.ui.navigation.NavRoute
 import com.machiav3lli.backup.utils.BACKUP_DATE_TIME_FORMATTER
 import com.machiav3lli.backup.utils.SystemUtils
 import com.machiav3lli.backup.utils.applyFilter
+import com.machiav3lli.backup.utils.currentTimestamp
 import com.machiav3lli.backup.utils.extensions.koinNeoViewModel
+import com.machiav3lli.backup.utils.showNotification
 import com.machiav3lli.backup.viewmodels.HomeVM
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.koin.java.KoinJavaComponent.get
 import timber.log.Timber
 import java.io.BufferedOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.time.LocalDateTime
 
@@ -80,10 +81,81 @@ fun ToolsPrefsPage(
     val dialogProps: MutableState<Triple<DialogMode, Any?, () -> Unit>> = remember {
         mutableStateOf(Triple(DialogMode.NONE, null, {}))
     }
-    val mainState by viewModel.state.collectAsState()
-    val tagsMap by viewModel.tagsMap.collectAsState()
+    val mainState by viewModel.state.collectAsStateWithLifecycle()
+    val sortFilterModel by viewModel.sortFilterModel.collectAsStateWithLifecycle(null)
+    val tagsMap by viewModel.tagsMap.collectAsStateWithLifecycle()
 
-    val prefs = Pref.prefGroups["tool"] ?: listOf()
+    val prefs = persistentListOf(
+        pref_batchDelete,
+        pref_cleanupBackupDir,
+        pref_enforceBackupsLimit,
+        pref_copySelfApk,
+        pref_exportSettings,
+        pref_importSettings,
+        pref_schedulesExportImport,
+        pref_saveAppsList,
+        pref_logViewer,
+        pref_terminal,
+    )
+
+    val importLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { resultUri ->
+                coroutineScope.launch(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.openInputStream(resultUri)
+                            ?.use { input: InputStream ->
+                                val content = input.bufferedReader().readText()
+                                neoPrefs.importFromJson(content)
+                            }
+                        snackbarHostState.show(
+                            coroutineScope,
+                            res.getString(R.string.settings_imported),
+                        )
+                    } catch (e: Exception) {
+                        Timber.e("importSettings failed: $e")
+                        snackbarHostState.show(
+                            coroutineScope,
+                            res.getString(R.string.settings_import_failed),
+                        )
+                    }
+                }
+            } ?: run {
+                snackbarHostState.show(
+                    coroutineScope,
+                    res.getString(R.string.settings_import_nofile),
+                )
+            }
+        }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PREFS_MIME_TYPE)
+    ) { uri ->
+        uri?.let { resultUri ->
+            coroutineScope.launch(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openOutputStream(resultUri, "w")?.use { output ->
+                        output.write(neoPrefs.exportToJson().toByteArray(StandardCharsets.UTF_8))
+                    }
+                    snackbarHostState.show(
+                        coroutineScope,
+                        res.getString(R.string.settings_exported),
+                    )
+                } catch (e: Exception) {
+                    Timber.e("exportSettings failed: $e")
+                    snackbarHostState.show(
+                        coroutineScope,
+                        res.getString(R.string.settings_export_failed),
+                    )
+                }
+            }
+        } ?: run {
+            snackbarHostState.show(
+                coroutineScope,
+                res.getString(R.string.settings_export_failed),
+            )
+        }
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -98,7 +170,7 @@ fun ToolsPrefsPage(
             item {
                 val size = prefs.size
 
-                PrefsGroup {
+                PrefsGroup(heading = null) {
                     prefs.forEachIndexed { index, pref ->
                         LaunchPreference(
                             pref = pref,
@@ -126,14 +198,14 @@ fun ToolsPrefsPage(
                                         {
                                             coroutineScope.launch(Dispatchers.IO) {
                                                 NeoApp.beginBusy("cleanupBackupDir")
-                                                NeoApp.context.findBackups(damagedOp = DamagedOp.CLEANUP)
+                                                NeoApp.context.findBackupsAndClean(DamagedOp.CLEANUP)
                                                 NeoApp.endBusy("cleanupBackupDir")
                                             }
                                         },
                                         {
                                             coroutineScope.launch(Dispatchers.IO) {
                                                 NeoApp.beginBusy("renameDamagedToERROR")
-                                                NeoApp.context.findBackups(damagedOp = DamagedOp.RENAME)
+                                                NeoApp.context.findBackupsAndClean(DamagedOp.RENAME)
                                                 NeoApp.endBusy("renameDamagedToERROR")
                                             }
                                         }
@@ -165,7 +237,7 @@ fun ToolsPrefsPage(
                                 pref_saveAppsList          -> context.onClickSaveAppsList(
                                     mainState.packages,
                                     tagsMap,
-                                    mainState.sortFilter,
+                                    sortFilterModel ?: SortFilterModel(),
                                     snackbarHostState,
                                     coroutineScope
                                 ) { primaryAction, secondaryAction ->
@@ -180,6 +252,10 @@ fun ToolsPrefsPage(
                                 pref_logViewer             -> neoActivity.moveTo(NavRoute.Logs)
 
                                 pref_terminal              -> neoActivity.moveTo(NavRoute.Terminal)
+
+                                pref_exportSettings        -> exportLauncher.launch("NB_$currentTimestamp.${PREFS_EXTENSION}")
+
+                                pref_importSettings        -> importLauncher.launch(PREFS_MIME_ARRAY)
                             }
                         }
                         if (index < size - 1) Spacer(modifier = Modifier.height(4.dp))
@@ -238,13 +314,18 @@ fun ToolsPrefsPage(
     }
 }
 
-val pref_batchDelete = LinkPref(
-    key = "tool.batchDelete",
-    titleId = R.string.prefs_batchdelete,
-    summaryId = R.string.prefs_batchdelete_summary,
-    icon = Phosphor.TrashSimple,
-    //iconTint = { MaterialTheme.colorScheme.secondary },
-)
+private val neoPrefs: NeoPrefs by lazy { get(NeoPrefs::class.java) }
+
+val pref_batchDelete: PrefLaunch get() = neoPrefs.batchDelete
+val pref_cleanupBackupDir: PrefLaunch get() = neoPrefs.cleanupBackupDir
+val pref_enforceBackupsLimit: PrefLaunch get() = neoPrefs.enforceBackupsLimit
+val pref_copySelfApk: PrefLaunch get() = neoPrefs.copySelfApk
+val pref_schedulesExportImport: PrefLaunch get() = neoPrefs.schedulesExportImport
+val pref_saveAppsList: PrefLaunch get() = neoPrefs.saveAppsList
+val pref_logViewer: PrefLaunch get() = neoPrefs.logViewer
+val pref_terminal: PrefLaunch get() = neoPrefs.terminal
+val pref_exportSettings: PrefLaunch get() = neoPrefs.exportSettings
+val pref_importSettings: PrefLaunch get() = neoPrefs.importSettings
 
 private fun Context.onClickUninstalledBackupsDelete(
     packageList: Collection<Package>,
@@ -284,43 +365,27 @@ private fun Context.onClickUninstalledBackupsDelete(
     return true
 }
 
-private suspend fun Context.deleteBackups(deleteList: List<Package>) {
+private fun Context.deleteBackups(deleteList: List<Package>) {
     val notificationId = SystemUtils.now.toInt()
     deleteList.forEachIndexed { i, ai ->
         showNotification(
-            this,
-            NeoActivity::class.java,
-            notificationId,
-            "${getString(R.string.batchDeleteMessage)} ($i/${deleteList.size})",
-            ai.packageLabel,
-            false
+            parentActivity = NeoActivity::class.java,
+            title = "${getString(R.string.batchDeleteMessage)} ($i/${deleteList.size})",
+            text = ai.packageLabel,
+            autoCancel = false,
+            id = notificationId,
         )
         Timber.i("deleting backups of ${ai.packageLabel}")
         ai.deleteAllBackups()
     }
     showNotification(
-        this,
-        NeoActivity::class.java,
-        notificationId,
-        getString(R.string.batchDeleteNotificationTitle),
-        "${getString(R.string.batchDeleteBackupsDeleted)} ${deleteList.size}",
-        false
+        parentActivity = NeoActivity::class.java,
+        title = getString(R.string.batchDeleteNotificationTitle),
+        text = "${getString(R.string.batchDeleteBackupsDeleted)} ${deleteList.size}",
+        autoCancel = false,
+        id = notificationId,
     )
 }
-
-val pref_cleanupBackupDir = LinkPref(
-    key = "tool.cleanupBackupDir",
-    titleId = R.string.prefs_cleanup_backupdir,
-    summaryId = R.string.prefs_cleanup_backupdir_summary,
-    icon = Phosphor.Broom,
-)
-
-val pref_enforceBackupsLimit = LinkPref(
-    key = "tool.enforceBackupsLimit",
-    titleId = R.string.enforce_backups_limit,
-    summaryId = R.string.enforce_backups_limit_summary,
-    icon = Phosphor.Hash,
-)
 
 private fun onClickEnforceBackupsLimit(
     res: Resources,
@@ -365,73 +430,44 @@ private fun onClickEnforceBackupsLimit(
     return true
 }
 
-val pref_copySelfApk = LinkPref(
-    key = "tool.copySelfApk",
-    titleId = R.string.prefs_copyselfapk,
-    summaryId = R.string.prefs_copyselfapk_summary,
-    icon = Phosphor.AndroidLogo,
-    //iconTint = { MaterialTheme.colorScheme.primary },
-)
-
 private fun Context.onClickCopySelf(
     snackbarHostState: SnackbarHostState,
     coroutineScope: CoroutineScope,
-): Boolean {
-    try {
-        CoroutineScope(Dispatchers.Default).launch {
-            if (BackupRestoreHelper.copySelfApk(
-                    this@onClickCopySelf,
-                    NeoApp.shellHandler!!
-                )
-            ) {
-                showNotification(
-                    this@onClickCopySelf,
-                    NeoActivity::class.java,
-                    SystemUtils.now.toInt(),
-                    getString(R.string.copyOwnApkSuccess),
-                    "",
-                    false
-                )
-                snackbarHostState.show(
-                    coroutineScope,
-                    getString(R.string.copyOwnApkSuccess)
-                )
-            } else {
-                showNotification(
-                    this@onClickCopySelf,
-                    NeoActivity::class.java,
-                    SystemUtils.now.toInt(),
-                    getString(R.string.copyOwnApkFailed),
-                    "",
-                    false
-                )
-                snackbarHostState.show(
-                    coroutineScope,
-                    getString(R.string.copyOwnApkFailed)
-                )
-            }
+): Boolean = try {
+    CoroutineScope(Dispatchers.Default).launch {
+        if (BackupRestoreHelper.copySelfApk(
+                this@onClickCopySelf,
+                NeoApp.shellHandler!!
+            )
+        ) {
+            showNotification(
+                parentActivity = NeoActivity::class.java,
+                title = getString(R.string.copyOwnApkSuccess),
+                text = "",
+                autoCancel = false,
+            )
+            snackbarHostState.show(
+                coroutineScope,
+                getString(R.string.copyOwnApkSuccess)
+            )
+        } else {
+            showNotification(
+                parentActivity = NeoActivity::class.java,
+                title = getString(R.string.copyOwnApkFailed),
+                text = "",
+                autoCancel = false,
+            )
+            snackbarHostState.show(
+                coroutineScope,
+                getString(R.string.copyOwnApkFailed)
+            )
         }
-    } catch (e: IOException) {
-        Timber.e("${getString(R.string.copyOwnApkFailed)}: $e")
-    } finally {
-        return true
     }
+    true
+} catch (e: IOException) {
+    Timber.e("${getString(R.string.copyOwnApkFailed)}: $e")
+    false
 }
-
-val pref_schedulesExportImport = LinkPref(
-    key = "tool.schedulesExportImport",
-    titleId = R.string.prefs_schedulesexportimport,
-    summaryId = R.string.prefs_schedulesexportimport_summary,
-    icon = Phosphor.CalendarX,
-)
-
-val pref_saveAppsList = LinkPref(
-    key = "tool.saveAppsList",
-    titleId = R.string.prefs_saveappslist,
-    summaryId = R.string.prefs_saveappslist_summary,
-    icon = Phosphor.ListNumbers,
-)
-
 
 private fun Context.onClickSaveAppsList(
     packageList: Collection<Package>,
@@ -445,17 +481,18 @@ private fun Context.onClickSaveAppsList(
         showDialog(
             {
                 writeAppsListFile(
-                    packageList
+                    appsList = packageList
                         .filter { it.isSystem }
                         .map { "${it.packageLabel}: ${it.packageName} @ ${it.versionName}" },
-                    false  //TODO hg42 name first because of ":", better for scripts
+                    filteredBoolean = false,
                 )
             },
             {
-                writeAppsListFile( // TODO communicate that the filter from home page is used
-                    packageList.applyFilter(sortFilterModel, tagsMap)
+                writeAppsListFile(
+                    // TODO communicate that the filter from home page is used
+                    appsList = packageList.applyFilter(sortFilterModel, tagsMap)
                         .map { "${it.packageLabel}: ${it.packageName} @ ${it.versionName}" },
-                    true
+                    filteredBoolean = true,
                 )
             }
         )
@@ -477,25 +514,14 @@ fun Context.writeAppsListFile(appsList: List<String>, filteredBoolean: Boolean) 
         BufferedOutputStream(listFile.outputStream())
             .use { it.write(filesText.toByteArray(StandardCharsets.UTF_8)) }
         showNotification(
-            this, NeoActivity::class.java, SystemUtils.now.toInt(),
-            getString(
+            parentActivity = NeoActivity::class.java,
+            title = getString(
                 if (filteredBoolean) R.string.write_apps_list_filtered
                 else R.string.write_apps_list_all
-            ), null, false
+            ),
+            text = null,
+            autoCancel = false,
         )
         Timber.i("Wrote apps\' list file at $date")
     }
 }
-
-
-val pref_logViewer = LinkPref(
-    key = "tool.logViewer",
-    titleId = R.string.prefs_logviewer,
-    icon = Phosphor.Bug,
-)
-
-val pref_terminal = LinkPref(
-    key = "tool.terminal",
-    titleId = R.string.prefs_tools_terminal,
-    icon = Phosphor.Bug,
-)
