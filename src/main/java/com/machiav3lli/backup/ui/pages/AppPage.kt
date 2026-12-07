@@ -141,7 +141,7 @@ fun AppPage(
     val dismissNow by viewModel.dismissNow
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarVisible = snackbarText.isNotEmpty()
-    val profiles by viewModel.profiles.collectAsState()
+    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val busy = snackbarVisible || profiles.busy
     val coroutineScope = rememberCoroutineScope()
     val columns = 4
